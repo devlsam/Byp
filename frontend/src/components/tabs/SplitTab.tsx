@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, useImperativeHandle, forwardRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ObjectUngroup,
   Trash2,
@@ -7,29 +8,35 @@ import {
   Check,
   Monitor,
   Layers,
-  Headphones,
-  Gamepad,
   Globe,
-  Radio,
-  FileCode,
   Zap,
-  Shield,
+  Shuffle,
+  GhostLaneIcon,
+  X,
+  ChevronRight,
 } from '../../icons';
 import { POPULAR_PRESETS } from '../../constants/presets';
 import { getAppVisual } from '../../utils/formatters';
+import { AppVisualIcon } from '../common/AppVisualIcon';
+import { DragWireOverlay } from './split/DragWireOverlay';
+import { useSplitWires } from './split/useSplitWires';
+import { toast } from '../ui/Toaster';
+import { AppService } from '../../../bindings/changeme';
+import type { AppSplitTarget } from '../../types';
 import type { Settings } from '../../../bindings/changeme/internal/storage/models';
-import type { WirePath, WireEndpoint } from '../../types';
 
 interface SplitTabProps {
   settings: Settings;
   systemGateway: 'vpn' | 'direct';
-  appRoutes: Record<string, 'vpn' | 'direct'>;
+  appRoutes: Record<string, AppSplitTarget>;
   mode: string;
+  activeTunBackend?: string;
   isActive?: boolean;
   onSwitchToTun?: () => void;
+  onOpenPlugins?: () => void;
   applyVisualRouting: (
     newSystemGateway: 'vpn' | 'direct',
-    newAppRoutes: Record<string, 'vpn' | 'direct'>,
+    newAppRoutes: Record<string, AppSplitTarget>,
     appsList: string[]
   ) => Promise<void>;
   onSelectExe: () => void;
@@ -38,104 +45,12 @@ interface SplitTabProps {
   onClearAllApps: () => void;
 }
 
-interface DragWireHandle {
-  start: (startX: number, startY: number) => void;
-  move: (x: number, y: number) => void;
-  stop: () => void;
-}
-
-/**
- * Ref-driven SVG drag preview overlay so 120Hz mouse movement never triggers
- * React reconciliation across the application list or canvas.
- */
-const DragWireOverlay = React.memo(
-  forwardRef<DragWireHandle>((_, ref) => {
-    const groupRef = useRef<SVGGElement>(null);
-    const glowRef = useRef<SVGPathElement>(null);
-    const dashRef = useRef<SVGPathElement>(null);
-    const startRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-    const latestRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-    const rafRef = useRef<number | null>(null);
-
-    const flush = useCallback(() => {
-      rafRef.current = null;
-      const sx = startRef.current.x;
-      const sy = startRef.current.y;
-      const cx = latestRef.current.x;
-      const cy = latestRef.current.y;
-      const dx = Math.max(20, (cx - sx) * 0.5);
-      const d = `M ${sx} ${sy} C ${sx + dx} ${sy}, ${cx - dx} ${cy}, ${cx} ${cy}`;
-      glowRef.current?.setAttribute('d', d);
-      dashRef.current?.setAttribute('d', d);
-    }, []);
-
-    useImperativeHandle(
-      ref,
-      () => ({
-        start(x: number, y: number) {
-          startRef.current = { x, y };
-          latestRef.current = { x, y };
-          if (groupRef.current) groupRef.current.style.display = 'inline';
-          flush();
-        },
-        move(x: number, y: number) {
-          latestRef.current = { x, y };
-          if (rafRef.current === null) {
-            rafRef.current = requestAnimationFrame(flush);
-          }
-        },
-        stop() {
-          if (rafRef.current !== null) {
-            cancelAnimationFrame(rafRef.current);
-            rafRef.current = null;
-          }
-          if (groupRef.current) groupRef.current.style.display = 'none';
-        },
-      }),
-      [flush]
-    );
-
-    useEffect(() => {
-      return () => {
-        if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      };
-    }, []);
-
-    return (
-      <g ref={groupRef} style={{ display: 'none' }}>
-        <path
-          ref={glowRef}
-          d=""
-          fill="none"
-          stroke="rgba(255, 255, 255, 0.25)"
-          strokeWidth={4}
-          strokeLinecap="round"
-        />
-        <path
-          ref={dashRef}
-          d=""
-          fill="none"
-          stroke="#ffffff"
-          strokeWidth={2}
-          strokeDasharray="3 3"
-          strokeLinecap="round"
-        />
-      </g>
-    );
-  })
-);
-DragWireOverlay.displayName = 'DragWireOverlay';
-
 const EMPTY_APPS: string[] = [];
+const GHOST_LANE_PROMO_KEY = 'byp_ghost_lane_promo_seen';
 
-function areWirePathsEqual(a: WirePath[], b: WirePath[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i].id !== b[i].id || a[i].target !== b[i].target || a[i].pathD !== b[i].pathD) {
-      return false;
-    }
-  }
-  return true;
+function isAbsoluteExePath(p: string): boolean {
+  const trimmed = p.trim();
+  return /^([a-zA-Z]:[\\/]|\\\\[^\\]+\\[^\\]+\\).+\.exe$/i.test(trimmed);
 }
 
 /**
@@ -146,29 +61,74 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
   systemGateway,
   appRoutes,
   mode,
+  activeTunBackend = '',
   isActive = true,
   onSwitchToTun,
+  onOpenPlugins,
   applyVisualRouting,
   onSelectExe,
   onOpenRunningApps,
   onAddPreset,
   onClearAllApps,
 }) => {
-  const canvasRef = useRef<HTMLDivElement>(null);
-  const appsScrollRef = useRef<HTMLDivElement>(null);
-  const vpnDotRef = useRef<HTMLDivElement>(null);
-  const directDotRef = useRef<HTMLDivElement>(null);
-  const systemDotRef = useRef<HTMLDivElement>(null);
-  const appDotRefs = useRef<Map<string, HTMLDivElement>>(new Map());
-  const dragOverlayRef = useRef<DragWireHandle>(null);
-  const isDraggingRef = useRef<boolean>(false);
-  const canvasRectCacheRef = useRef<DOMRect | null>(null);
-  const wireRafRef = useRef<number | null>(null);
-
-  const [wirePaths, setWirePaths] = useState<WirePath[]>([]);
-  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
-
   const configuredApps = settings.splitTunnelApps ?? EMPTY_APPS;
+  const showGhostLaneGateway = Boolean(
+    settings.ghostLanePluginEnabled || activeTunBackend === 'ghost_lane'
+  );
+  const [showGhostLanePromo, setShowGhostLanePromo] = useState<boolean>(false);
+
+  const dismissGhostLanePromo = useCallback(() => {
+    try {
+      localStorage.setItem(GHOST_LANE_PROMO_KEY, '1');
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+    setShowGhostLanePromo(false);
+  }, []);
+
+  useEffect(() => {
+    if (!isActive || showGhostLaneGateway || systemGateway !== 'vpn') return;
+    const hasDirectApp = configuredApps.some((a) => (appRoutes[a] || 'direct') === 'direct');
+    if (!hasDirectApp) return;
+    try {
+      if (localStorage.getItem(GHOST_LANE_PROMO_KEY) === '1') return;
+    } catch {
+      return;
+    }
+    setShowGhostLanePromo(true);
+  }, [isActive, showGhostLaneGateway, systemGateway, configuredApps, appRoutes]);
+
+  useEffect(() => {
+    if (!showGhostLanePromo) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') dismissGhostLanePromo();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showGhostLanePromo, dismissGhostLanePromo]);
+
+  const {
+    canvasRef,
+    appsScrollRef,
+    vpnDotRef,
+    directDotRef,
+    ghostLaneDotRef,
+    systemDotRef,
+    appDotRefs,
+    dragOverlayRef,
+    wirePaths,
+    selectedSourceId,
+    setSelectedSourceId,
+    scheduleWireUpdate,
+    handleStartDrag,
+    handleCanvasMouseUp,
+  } = useSplitWires({
+    configuredApps,
+    systemGateway,
+    appRoutes,
+    showGhostLaneGateway,
+    isActive,
+  });
 
   const appItems = useMemo(
     () =>
@@ -191,229 +151,91 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
     return map;
   }, [configuredApps]);
 
-  const updateWires = useCallback(() => {
-    const canvasEl = canvasRef.current;
-    const vpnDot = vpnDotRef.current;
-    const directDot = directDotRef.current;
-    if (!canvasEl || !vpnDot || !directDot) return;
-
-    // Batch all DOM geometry reads before computing SVG paths to avoid layout thrashing
-    const canvasRect = canvasEl.getBoundingClientRect();
-    if (canvasRect.width === 0 || canvasRect.height === 0) return;
-
-    const vpnRect = vpnDot.getBoundingClientRect();
-    const directRect = directDot.getBoundingClientRect();
-    const systemDot = systemDotRef.current;
-    const sysRect = systemDot ? systemDot.getBoundingClientRect() : null;
-    const scrollContainer = appsScrollRef.current;
-    const scrollRect = scrollContainer ? scrollContainer.getBoundingClientRect() : null;
-
-    const dotRects: Array<{ appPath: string; rect: DOMRect }> = [];
-    if (scrollRect) {
-      for (const appPath of configuredApps) {
-        const dot = appDotRefs.current.get(appPath);
-        if (dot) {
-          dotRects.push({ appPath, rect: dot.getBoundingClientRect() });
-        }
-      }
-    }
-
-    const vpnCenter = {
-      x: vpnRect.left + vpnRect.width / 2 - canvasRect.left,
-      y: vpnRect.top + vpnRect.height / 2 - canvasRect.top,
-    };
-
-    const directCenter = {
-      x: directRect.left + directRect.width / 2 - canvasRect.left,
-      y: directRect.top + directRect.height / 2 - canvasRect.top,
-    };
-
-    const endpoints: WireEndpoint[] = [];
-
-    // 1. My System Wire
-    if (sysRect && sysRect.width > 0 && sysRect.height > 0) {
-      endpoints.push({
-        id: 'system',
-        target: systemGateway,
-        x1: sysRect.left + sysRect.width / 2 - canvasRect.left,
-        y1: sysRect.top + sysRect.height / 2 - canvasRect.top,
-      });
-    }
-
-    // 2. Configured Apps Wires (Only if visible within scroll viewport)
-    if (scrollRect) {
-      for (const { appPath, rect: dotRect } of dotRects) {
-        const isVisible =
-          dotRect.bottom >= scrollRect.top - 4 && dotRect.top <= scrollRect.bottom + 4;
-        if (isVisible && dotRect.width > 0 && dotRect.height > 0) {
-          const target = appRoutes[appPath] || (systemGateway === 'vpn' ? 'direct' : 'vpn');
-          endpoints.push({
-            id: appPath,
-            target,
-            x1: dotRect.left + dotRect.width / 2 - canvasRect.left,
-            y1: dotRect.top + dotRect.height / 2 - canvasRect.top,
-          });
-        }
-      }
-    }
-
-    // Group endpoints by target to calculate smooth fan-out offsets along gateway dock
-    const vpnEndpoints = endpoints.filter((e) => e.target === 'vpn');
-    const directEndpoints = endpoints.filter((e) => e.target === 'direct');
-
-    const computePaths = (
-      list: WireEndpoint[],
-      centerPos: { x: number; y: number },
-      target: 'vpn' | 'direct'
-    ) => {
-      const count = list.length;
-      if (count === 0) return [];
-      const maxSpread = Math.min(26, (count - 1) * 3.5);
-
-      return list.map((ep, idx) => {
-        const offsetY = count <= 1 ? 0 : -maxSpread / 2 + (idx / (count - 1)) * maxSpread;
-        const targetX = centerPos.x;
-        const targetY = centerPos.y + offsetY;
-        const dx = Math.max(16, (targetX - ep.x1) * 0.52);
-        const pathD = `M ${ep.x1} ${ep.y1} C ${ep.x1 + dx} ${ep.y1}, ${targetX - dx} ${targetY}, ${targetX} ${targetY}`;
-        return {
-          id: ep.id,
-          target,
-          pathD,
-        };
-      });
-    };
-
-    const newPaths = [
-      ...computePaths(vpnEndpoints, vpnCenter, 'vpn'),
-      ...computePaths(directEndpoints, directCenter, 'direct'),
-    ];
-
-    setWirePaths((prev) => (areWirePathsEqual(prev, newPaths) ? prev : newPaths));
-  }, [systemGateway, appRoutes, configuredApps]);
-
-  const isActiveRef = useRef(isActive);
-  isActiveRef.current = isActive;
-
-  const updateWiresRef = useRef(updateWires);
-  updateWiresRef.current = updateWires;
-
-  const lastMeasuredFnRef = useRef<(() => void) | null>(null);
-
-  const scheduleWireUpdate = useCallback(() => {
-    if (!isActiveRef.current) return;
-    if (wireRafRef.current !== null) return;
-    wireRafRef.current = requestAnimationFrame(() => {
-      wireRafRef.current = null;
-      if (isActiveRef.current) {
-        updateWiresRef.current();
-      }
-    });
-  }, []);
-
-  // Recalculate wire positions when routes/apps change, when tab becomes visible, or once on idle pre-warm mount
-  useEffect(() => {
-    if (isActive) {
-      lastMeasuredFnRef.current = updateWires;
-      scheduleWireUpdate();
-    } else if (lastMeasuredFnRef.current !== updateWires) {
-      lastMeasuredFnRef.current = updateWires;
-      if (wireRafRef.current === null) {
-        wireRafRef.current = requestAnimationFrame(() => {
-          wireRafRef.current = null;
-          updateWiresRef.current();
-        });
-      }
-    }
-  }, [updateWires, scheduleWireUpdate, isActive]);
-
-  // Attach resize / container observers once for the tab lifetime
-  useEffect(() => {
-    window.addEventListener('resize', scheduleWireUpdate);
-
-    let ro: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined' && canvasRef.current) {
-      ro = new ResizeObserver(() => {
-        scheduleWireUpdate();
-      });
-      ro.observe(canvasRef.current);
-      if (appsScrollRef.current) {
-        ro.observe(appsScrollRef.current);
-      }
-    }
-
-    return () => {
-      window.removeEventListener('resize', scheduleWireUpdate);
-      if (ro) ro.disconnect();
-      if (wireRafRef.current !== null) {
-        cancelAnimationFrame(wireRafRef.current);
-        wireRafRef.current = null;
-      }
-    };
-  }, [scheduleWireUpdate]);
-
   const handleToggleSystem = () => {
     const next: 'vpn' | 'direct' = systemGateway === 'vpn' ? 'direct' : 'vpn';
-    applyVisualRouting(next, appRoutes, configuredApps);
+    void applyVisualRouting(next, appRoutes, configuredApps);
+  };
+
+  const connectAppToGhostLane = async (appPath: string) => {
+    let resolved = appPath;
+    if (!isAbsoluteExePath(appPath)) {
+      try {
+        resolved = await AppService.ResolveAppExecutable(appPath);
+      } catch {
+        resolved = '';
+      }
+      if (!resolved) {
+        const baseName = appPath.split(/[\\/]/).pop() || appPath;
+        toast.info('Locate Executable', `Could not auto-find ${baseName}. Please select its .exe file.`);
+        try {
+          resolved = await AppService.SelectAppExecutable();
+        } catch {
+          resolved = '';
+        }
+        if (!resolved) return;
+      }
+    }
+
+    let updatedApps = configuredApps;
+    const updatedRoutes: Record<string, AppSplitTarget> = { ...appRoutes };
+    if (resolved !== appPath) {
+      const existsIdx = configuredApps.findIndex((a) => a.toLowerCase() === resolved.toLowerCase());
+      if (existsIdx >= 0) {
+        updatedApps = configuredApps.filter((a) => a !== appPath);
+        resolved = configuredApps[existsIdx];
+      } else {
+        updatedApps = configuredApps.map((a) => (a === appPath ? resolved : a));
+      }
+      delete updatedRoutes[appPath];
+    }
+    updatedRoutes[resolved] = 'ghost_lane';
+    await applyVisualRouting(systemGateway, updatedRoutes, updatedApps);
   };
 
   const handleToggleApp = (appPath: string) => {
-    const current = appRoutes[appPath] || (systemGateway === 'vpn' ? 'direct' : 'vpn');
-    const next: 'vpn' | 'direct' = current === 'vpn' ? 'direct' : 'vpn';
-    const updated = { ...appRoutes, [appPath]: next };
-    applyVisualRouting(systemGateway, updated, configuredApps);
-  };
-
-  const handleDragMouseMove = useCallback((e: MouseEvent) => {
-    if (!isDraggingRef.current || !canvasRectCacheRef.current) return;
-    const rect = canvasRectCacheRef.current;
-    dragOverlayRef.current?.move(e.clientX - rect.left, e.clientY - rect.top);
-  }, []);
-
-  const handleCanvasMouseUp = useCallback(() => {
-    if (isDraggingRef.current) {
-      isDraggingRef.current = false;
-      canvasRectCacheRef.current = null;
-      dragOverlayRef.current?.stop();
-      window.removeEventListener('mousemove', handleDragMouseMove);
+    const raw = appRoutes[appPath] || (systemGateway === 'vpn' ? 'direct' : 'vpn');
+    const current: AppSplitTarget =
+      raw === 'ghost_lane' && (!showGhostLaneGateway || systemGateway !== 'vpn') ? 'direct' : raw;
+    if (showGhostLaneGateway && systemGateway === 'vpn' && current === 'direct') {
+      void connectAppToGhostLane(appPath);
+      return;
     }
-    setSelectedSourceId(null);
-  }, [handleDragMouseMove]);
-
-  const handleStartDrag = (
-    _sourceType: 'system' | 'app',
-    sourceId: string,
-    e: React.MouseEvent
-  ) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!canvasRef.current) return;
-    const canvasRect = canvasRef.current.getBoundingClientRect();
-    canvasRectCacheRef.current = canvasRect;
-    isDraggingRef.current = true;
-    const startX = e.clientX - canvasRect.left;
-    const startY = e.clientY - canvasRect.top;
-
-    window.addEventListener('mousemove', handleDragMouseMove, { passive: true });
-    setSelectedSourceId(sourceId);
-    dragOverlayRef.current?.start(startX, startY);
+    const next: AppSplitTarget = current === 'vpn' ? 'direct' : 'vpn';
+    const updated: Record<string, AppSplitTarget> = { ...appRoutes, [appPath]: next };
+    void applyVisualRouting(systemGateway, updated, configuredApps);
   };
 
-  useEffect(() => {
-    window.addEventListener('mouseup', handleCanvasMouseUp);
-    return () => {
-      window.removeEventListener('mouseup', handleCanvasMouseUp);
-      window.removeEventListener('mousemove', handleDragMouseMove);
-    };
-  }, [handleCanvasMouseUp, handleDragMouseMove]);
-
-  const handleConnectToGateway = (target: 'vpn' | 'direct') => {
+  const handleConnectToGateway = (target: AppSplitTarget) => {
     if (!selectedSourceId) return;
     if (selectedSourceId === 'system') {
-      applyVisualRouting(target, appRoutes, configuredApps);
+      if (target === 'ghost_lane') {
+        toast.info(
+          'Per-App Only',
+          'Ghost Lane Direct applies to individual .exe applications, not default system traffic.'
+        );
+        setSelectedSourceId(null);
+        handleCanvasMouseUp();
+        return;
+      }
+      void applyVisualRouting(target, appRoutes, configuredApps);
     } else {
-      const updated = { ...appRoutes, [selectedSourceId]: target };
-      applyVisualRouting(systemGateway, updated, configuredApps);
+      if (target === 'ghost_lane') {
+        if (systemGateway !== 'vpn') {
+          toast.info(
+            'My System Must Use VPN',
+            'Ghost Lane Direct bypasses apps from the VPN tunnel. Switch My System to VPN first.'
+          );
+          setSelectedSourceId(null);
+          handleCanvasMouseUp();
+          return;
+        }
+        setSelectedSourceId(null);
+        handleCanvasMouseUp();
+        void connectAppToGhostLane(selectedSourceId);
+        return;
+      }
+      const updated: Record<string, AppSplitTarget> = { ...appRoutes, [selectedSourceId]: target };
+      void applyVisualRouting(systemGateway, updated, configuredApps);
     }
     setSelectedSourceId(null);
     handleCanvasMouseUp();
@@ -438,26 +260,38 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
   return (
     <div className="flex-1 min-h-0 flex flex-col p-3.5 space-y-2 overflow-hidden">
       {/* Split Tunnel Header */}
-      <div className="flex items-center justify-between shrink-0">
-        <div className="flex items-center space-x-2">
-          <ObjectUngroup className="w-4 h-4 text-zinc-300" />
-          <h2 className="text-sm font-semibold text-white tracking-tight">Split Tunnel</h2>
+      <div className="flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <ObjectUngroup className="w-4 h-4 text-zinc-300 shrink-0" />
+          <h2 className="text-sm font-semibold text-white tracking-tight whitespace-nowrap shrink-0">
+            Split Tunnel
+          </h2>
+          {activeTunBackend === 'ghost_lane' && (
+            <span
+              title="Ghost Lane kernel split-tunneling active. Direct rules require full .exe paths."
+              className="inline-flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded-md bg-white/10 text-zinc-100 border border-white/15 whitespace-nowrap shrink-0"
+            >
+              <GhostLaneIcon className="w-3 h-3 text-white shrink-0" />
+              <span>Ghost Lane</span>
+            </span>
+          )}
         </div>
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center gap-2 shrink-0">
           {settings.splitTunnelApps && settings.splitTunnelApps.length > 0 && (
             <button
               type="button"
               disabled={!isTunMode}
               onClick={onClearAllApps}
-              className="text-[10px] text-zinc-400 hover:text-rose-400 cursor-pointer flex items-center space-x-1 disabled:opacity-30 disabled:pointer-events-none"
+              className="text-[10px] text-zinc-400 hover:text-rose-400 cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0 disabled:opacity-30 disabled:pointer-events-none"
               title="Clear all configured applications"
             >
-              <Trash2 className="w-2.5 h-2.5" />
-              <span>Clear All</span>
+              <Trash2 className="w-2.5 h-2.5 shrink-0" />
+              <span>Clear</span>
             </button>
           )}
-          <span className="text-[10px] text-zinc-400 font-mono">
-            {settings.splitTunnelApps?.length || 0} apps configured
+          <span className="text-[10px] text-zinc-400 font-mono whitespace-nowrap shrink-0">
+            {settings.splitTunnelApps?.length || 0}{' '}
+            {(settings.splitTunnelApps?.length || 0) === 1 ? 'app' : 'apps'}
           </span>
         </div>
       </div>
@@ -467,7 +301,7 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
         <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between shadow-lg shrink-0">
           <div className="flex items-center space-x-2.5">
             <div className="w-8 h-8 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
-              <Shield className="w-4 h-4 text-zinc-300" />
+              <Shuffle className="w-4 h-4 text-zinc-300" />
             </div>
             <div>
               <div className="flex items-center space-x-1.5">
@@ -485,9 +319,8 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
             <button
               type="button"
               onClick={onSwitchToTun}
-              className="px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold will-change-transform transition-transform duration-150 active:scale-95 shadow-sm flex items-center space-x-1 shrink-0 cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold will-change-transform transition-transform duration-150 active:scale-95 shadow-sm flex items-center justify-center shrink-0 cursor-pointer"
             >
-              <Zap className="w-3 h-3 text-black fill-current" />
               <span>Switch to TUN</span>
             </button>
           )}
@@ -501,327 +334,454 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
         }`}
       >
         {/* Sleek, Compact Action Bar */}
-        <div className="modern-surface rounded-2xl p-2.5 border border-white/10 shrink-0 space-y-2">
-        {/* 2-Button Action Bar (50/50 Grid) */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={onSelectExe}
-            title="Browse and add .exe file from disk"
-            className="px-2.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 hover:text-white border border-white/10 text-[10px] font-medium flex items-center justify-center space-x-1.5 cursor-pointer shadow-sm will-change-transform transition-transform duration-150 active:scale-[0.98]"
-          >
-            <FolderOpen className="w-3.5 h-3.5 text-zinc-300" />
-            <span className="whitespace-nowrap">+ Add .exe</span>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenRunningApps}
-            title="Pick from currently running applications"
-            className="px-2.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 hover:text-white border border-white/10 text-[10px] font-medium flex items-center justify-center space-x-1.5 cursor-pointer shadow-sm will-change-transform transition-transform duration-150 active:scale-[0.98]"
-          >
-            <Cpu className="w-3.5 h-3.5 text-zinc-300" />
-            <span className="whitespace-nowrap">+ Running Apps</span>
-          </button>
-        </div>
+        <div className="modern-surface rounded-2xl p-2.5 border border-white/10 shrink-0 space-y-2 md:space-y-0 md:flex md:items-center md:justify-between md:gap-2.5">
+          {/* 2-Button Action Bar */}
+          <div className="grid grid-cols-2 gap-2 md:flex md:items-center md:shrink-0">
+            <button
+              type="button"
+              onClick={onSelectExe}
+              title="Browse and add .exe file from disk"
+              className="px-2.5 md:px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 hover:text-white border border-white/10 text-[10px] font-medium flex items-center justify-center space-x-1.5 cursor-pointer shadow-sm will-change-transform transition-transform duration-150 active:scale-[0.98]"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-zinc-300" />
+              <span className="whitespace-nowrap">+ Add .exe</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenRunningApps}
+              title="Pick from currently running applications"
+              className="px-2.5 md:px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 hover:text-white border border-white/10 text-[10px] font-medium flex items-center justify-center space-x-1.5 cursor-pointer shadow-sm will-change-transform transition-transform duration-150 active:scale-[0.98]"
+            >
+              <Cpu className="w-3.5 h-3.5 text-zinc-300" />
+              <span className="whitespace-nowrap">+ Running Apps</span>
+            </button>
+          </div>
 
-        {/* Quick-Add Popular Presets Pills */}
-        <div className="grid grid-cols-4 gap-1.5">
-          {POPULAR_PRESETS.map((p) => {
-            const Icon = p.icon;
-            const isAdded = Boolean(presetAddedMap[p.id]);
-            return (
-              <button
-                key={p.id}
-                type="button"
-                disabled={isAdded}
-                onClick={() => onAddPreset(p)}
-                className={`py-1.5 px-1 rounded-lg border text-[9.5px] font-medium flex items-center justify-center space-x-1 ${
-                  isAdded
-                    ? 'bg-white/[0.02] border-white/5 text-zinc-600 cursor-default opacity-40'
-                    : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-zinc-300 hover:text-white cursor-pointer will-change-transform transition-transform duration-150 active:scale-95'
-                }`}
-                title={isAdded ? `${p.name} added` : `Add ${p.name}`}
-              >
-                <Icon className="w-2.5 h-2.5 shrink-0 text-zinc-400" />
-                <span className="whitespace-nowrap">{p.name}</span>
-                {isAdded && <Check className="w-2 h-2 text-zinc-400 shrink-0" />}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Visual Flow Canvas */}
-      <div
-        ref={canvasRef}
-        onMouseUp={handleCanvasMouseUp}
-        className="canvas-dotted-grid rounded-2xl border border-white/10 flex-1 min-h-0 relative overflow-hidden flex select-none"
-        style={{ touchAction: 'none' }}
-      >
-        {/* SVG Curved Bezier Connecting Wires Overlay (no SVG filters, no clipPath, zero idle loop) */}
-        <svg
-          className="absolute inset-0 w-full h-full pointer-events-none z-0"
-          style={{ contain: 'strict' }}
-        >
-          <g>
-            {wirePaths.map(({ id, target, pathD }) => {
-              const isSelected = selectedSourceId === id;
-              const isVpn = target === 'vpn';
-              const strokeColor = isVpn ? '#ffffff' : '#a1a1aa';
-              const bgStroke = isVpn
-                ? isSelected
-                  ? 'rgba(255, 255, 255, 0.34)'
-                  : 'rgba(255, 255, 255, 0.16)'
-                : 'rgba(161, 161, 170, 0.1)';
-
+          {/* Quick-Add Popular Presets Pills */}
+          <div className="grid grid-cols-4 gap-1.5 md:flex-1 md:max-w-[310px]">
+            {POPULAR_PRESETS.map((p) => {
+              const Icon = p.icon;
+              const isAdded = Boolean(presetAddedMap[p.id]);
               return (
-                <g key={id}>
-                  {/* Soft aura stroke replacing SVG feDropShadow rasterization */}
-                  <path
-                    d={pathD}
-                    fill="none"
-                    stroke={bgStroke}
-                    strokeWidth={isSelected ? 5.5 : 4}
-                    strokeLinecap="round"
-                  />
-                  {/* Crisp dashed routing line */}
-                  <path
-                    d={pathD}
-                    fill="none"
-                    stroke={strokeColor}
-                    strokeWidth={isSelected ? 2.4 : 1.7}
-                    className="wire-stroke"
-                    strokeLinecap="round"
-                  />
-                </g>
+                <button
+                  key={p.id}
+                  type="button"
+                  disabled={isAdded}
+                  onClick={() => onAddPreset(p)}
+                  className={`py-1.5 px-1 rounded-lg border text-[9.5px] font-medium flex items-center justify-center space-x-1 ${
+                    isAdded
+                      ? 'bg-white/[0.02] border-white/5 text-zinc-600 cursor-default opacity-40'
+                      : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-zinc-300 hover:text-white cursor-pointer will-change-transform transition-transform duration-150 active:scale-95'
+                  }`}
+                  title={isAdded ? `${p.name} added` : `Add ${p.name}`}
+                >
+                  <Icon className="w-2.5 h-2.5 shrink-0 text-zinc-400" />
+                  <span className="whitespace-nowrap">{p.name}</span>
+                  {isAdded && <Check className="w-2 h-2 text-zinc-400 shrink-0" />}
+                </button>
               );
             })}
-
-            {/* Ref-driven interactive dragging wire (zero React re-renders on mousemove) */}
-            <DragWireOverlay ref={dragOverlayRef} />
-          </g>
-        </svg>
-
-        {/* Left Column: Traffic Sources (Pinned My System + Configured App Nodes) */}
-        <div className="w-[204px] h-full flex flex-col p-2 z-10 min-h-0">
-          {/* Pinned "My System" Node */}
-          <div
-            onClick={handleToggleSystem}
-            onMouseDown={(e) => handleStartDrag('system', 'system', e)}
-            className={`contain-row h-[48px] mr-4 p-2 rounded-xl relative group cursor-pointer shrink-0 border flex items-center justify-between ${
-              selectedSourceId === 'system'
-                ? 'bg-white/[0.12] border-white/75 shadow-[0_0_14px_rgba(255,255,255,0.16)]'
-                : systemGateway === 'vpn'
-                ? 'bg-white/[0.08] border-white/30 shadow-[0_0_12px_rgba(255,255,255,0.06)]'
-                : 'bg-white/[0.03] border-white/10 hover:border-white/20'
-            }`}
-            title="Click card to toggle route between VPN & Direct"
-          >
-            <div className="flex items-center space-x-2 min-w-0 flex-1 pr-1.5">
-              <div
-                className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 border ${
-                  systemGateway === 'vpn'
-                    ? 'bg-white/10 border-white/25 text-white'
-                    : 'bg-white/5 border-white/10 text-zinc-400'
-                }`}
-              >
-                <Monitor className="w-3.5 h-3.5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-[10px] font-semibold text-white truncate">My System</div>
-                <div className="text-[8.5px] text-zinc-400 truncate">Default Windows Traffic</div>
-              </div>
-            </div>
-
-            <div className="shrink-0">
-              <span
-                className={`text-[8px] font-mono px-1.5 py-0.5 rounded font-bold uppercase border ${
-                  systemGateway === 'vpn'
-                    ? 'bg-white text-black border-white'
-                    : 'bg-white/10 text-zinc-400 border-white/10'
-                }`}
-              >
-                {systemGateway === 'vpn' ? 'VPN' : 'DIRECT'}
-              </span>
-            </div>
-
-            {/* Right Connection Socket */}
-            <div
-              ref={systemDotRef}
-              id="dot-source-system"
-              className={`absolute -right-1.5 top-1/2 -translate-y-1/2 z-10 w-3 h-3 rounded-full border-2 border-[#0b0c10] shadow-md ${
-                systemGateway === 'vpn' ? 'bg-white ring-2 ring-white/50' : 'bg-zinc-500 ring-2 ring-white/20'
-              }`}
-            />
           </div>
+        </div>
 
-          {/* Section Divider */}
-          <div className="flex items-center justify-between px-1 mr-4 pt-1.5 pb-0.5 shrink-0 text-zinc-500">
-            <span className="text-[9px] font-semibold uppercase tracking-wider">Configured Apps</span>
-            <span className="text-[9px] font-mono">{configuredApps.length}</span>
-          </div>
-
-          {/* Scrollable Configured App Nodes */}
-          <div
-            ref={appsScrollRef}
-            onScroll={scheduleWireUpdate}
-            className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-1.5 py-1 px-1 -mx-1"
+        {/* Visual Flow Canvas */}
+        <div
+          ref={canvasRef}
+          onMouseUp={handleCanvasMouseUp}
+          className="canvas-dotted-grid rounded-2xl border border-white/10 flex-1 min-h-0 relative overflow-hidden flex select-none"
+          style={{ touchAction: 'none' }}
+        >
+          {/* SVG Curved Bezier Connecting Wires Overlay */}
+          <svg
+            className="absolute inset-0 w-full h-full pointer-events-none z-0"
+            style={{ contain: 'strict' }}
           >
-            {appItems.length === 0 ? (
-              <div className="h-full min-h-[140px] mr-4 flex flex-col items-center justify-center text-center p-3 rounded-xl bg-black/20 border border-white/5 space-y-1 text-zinc-500">
-                <Layers className="w-5 h-5 text-zinc-600 mb-0.5" />
-                <span className="text-[10px] font-medium text-zinc-400">No custom apps</span>
-                <span className="text-[9px] text-zinc-500 leading-tight">
-                  Use + Add .exe or quick presets above
-                </span>
-              </div>
-            ) : (
-              appItems.map(({ appPath, visual, baseName }, idx) => {
-                const currentRoute = appRoutes[appPath] || (systemGateway === 'vpn' ? 'direct' : 'vpn');
-                const isVpn = currentRoute === 'vpn';
-                const isSelected = selectedSourceId === appPath;
+            <g>
+              {wirePaths.map(({ id, target, pathD }) => {
+                const isSelected = selectedSourceId === id;
+                const strokeColor =
+                  target === 'vpn' ? '#ffffff' : target === 'ghost_lane' ? '#34d399' : '#a1a1aa';
+                const bgStroke =
+                  target === 'vpn'
+                    ? isSelected
+                      ? 'rgba(255, 255, 255, 0.34)'
+                      : 'rgba(255, 255, 255, 0.16)'
+                    : target === 'ghost_lane'
+                      ? isSelected
+                        ? 'rgba(52, 211, 153, 0.36)'
+                        : 'rgba(52, 211, 153, 0.18)'
+                      : 'rgba(161, 161, 170, 0.1)';
 
                 return (
-                  <div
-                    key={appPath}
-                    onClick={() => handleToggleApp(appPath)}
-                    onMouseDown={(e) => handleStartDrag('app', appPath, e)}
-                    className={`contain-row h-[46px] mr-4 rounded-xl relative group cursor-pointer border flex items-center justify-between px-2 ${
-                      isSelected
-                        ? 'bg-white/[0.12] border-white/75 shadow-[0_0_12px_rgba(255,255,255,0.16)] text-white'
-                        : isVpn
-                        ? 'bg-white/[0.08] border-white/25 hover:border-white/40 text-white'
-                        : 'bg-white/[0.03] border-white/10 hover:border-white/20 text-zinc-300'
-                    }`}
-                    title="Click card to toggle between VPN & Direct"
-                  >
-                    {/* Left: Icon + Text */}
-                    <div className="flex items-center space-x-2 min-w-0 flex-1 pr-1.5">
-                      <div
-                        className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 border ${
-                          isVpn
-                            ? 'bg-white/10 border-white/20 text-white'
-                            : 'bg-white/5 border-white/10 text-zinc-400'
-                        }`}
-                      >
-                        {visual.iconType === 'chat' && <Headphones className="w-3 h-3" />}
-                        {visual.iconType === 'game' && <Gamepad className="w-3 h-3" />}
-                        {visual.iconType === 'browser' && <Globe className="w-3 h-3" />}
-                        {visual.iconType === 'music' && <Radio className="w-3 h-3" />}
-                        {visual.iconType === 'code' && <FileCode className="w-3 h-3" />}
-                        {visual.iconType === 'default' && <Layers className="w-3 h-3" />}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[10px] font-semibold text-white truncate" title={visual.name}>
-                          {visual.name}
-                        </div>
-                        <div className="text-[8px] text-zinc-400 truncate font-mono" title={appPath}>
-                          {baseName}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Right: Badge & Dedicated Delete Button */}
-                    <div className="flex items-center space-x-1 shrink-0">
-                      <span
-                        className={`text-[7.5px] font-mono px-1 py-0.5 rounded font-bold uppercase border ${
-                          isVpn
-                            ? 'bg-white text-black border-white'
-                            : 'bg-white/10 text-zinc-400 border-white/10'
-                        }`}
-                      >
-                        {isVpn ? 'VPN' : 'DIRECT'}
-                      </span>
-
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRemoveApp(appPath);
-                        }}
-                        className="w-5 h-5 rounded-md flex items-center justify-center text-zinc-500 hover:text-white hover:bg-rose-500/20 cursor-pointer"
-                        title="Remove application rule"
-                      >
-                        <Trash2 className="w-2.5 h-2.5" />
-                      </button>
-                    </div>
-
-                    {/* Right Connection Socket */}
-                    <div
-                      ref={(el) => {
-                        if (el) appDotRefs.current.set(appPath, el);
-                        else appDotRefs.current.delete(appPath);
-                      }}
-                      id={`dot-app-${idx}`}
-                      data-app-path={appPath}
-                      className={`absolute -right-1.5 top-1/2 -translate-y-1/2 z-10 w-3 h-3 rounded-full border-2 border-[#0b0c10] shadow-md ${
-                        isVpn ? 'bg-white ring-2 ring-white/50' : 'bg-zinc-500 ring-2 ring-white/20'
-                      }`}
+                  <g key={id}>
+                    <path
+                      d={pathD}
+                      fill="none"
+                      stroke={bgStroke}
+                      strokeWidth={isSelected ? 5.5 : 4}
+                      strokeLinecap="round"
                     />
-                  </div>
+                    <path
+                      d={pathD}
+                      fill="none"
+                      stroke={strokeColor}
+                      strokeWidth={isSelected ? 2.4 : 1.7}
+                      className="wire-stroke"
+                      strokeLinecap="round"
+                    />
+                  </g>
                 );
-              })
+              })}
+
+              <DragWireOverlay ref={dragOverlayRef} />
+            </g>
+          </svg>
+
+          {/* Left Column: Traffic Sources */}
+          <div className="w-[204px] md:w-[272px] h-full flex flex-col p-2 md:p-3 z-10 min-h-0">
+            {/* Pinned "My System" Node */}
+            <div
+              onClick={handleToggleSystem}
+              onMouseDown={(e) => handleStartDrag('system', e)}
+              className={`contain-row h-[48px] mr-4 p-2 rounded-xl relative group cursor-pointer shrink-0 border flex items-center justify-between ${
+                selectedSourceId === 'system'
+                  ? 'bg-white/[0.12] border-white/75 shadow-[0_0_14px_rgba(255,255,255,0.16)]'
+                  : systemGateway === 'vpn'
+                    ? 'bg-white/[0.08] border-white/30 shadow-[0_0_12px_rgba(255,255,255,0.06)]'
+                    : 'bg-white/[0.03] border-white/10 hover:border-white/20'
+              }`}
+              title="Click card to toggle route between VPN & Direct"
+            >
+              <div className="flex items-center space-x-2 min-w-0 flex-1 pr-1.5">
+                <div
+                  className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 border ${
+                    systemGateway === 'vpn'
+                      ? 'bg-white/10 border-white/25 text-white'
+                      : 'bg-white/5 border-white/10 text-zinc-400'
+                  }`}
+                >
+                  <Monitor className="w-3.5 h-3.5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] font-semibold text-white truncate">My System</div>
+                  <div className="text-[8.5px] text-zinc-400 truncate">Default Windows Traffic</div>
+                </div>
+              </div>
+
+              <div className="shrink-0">
+                <span
+                  className={`text-[8px] font-mono px-1.5 py-0.5 rounded font-bold uppercase border ${
+                    systemGateway === 'vpn'
+                      ? 'bg-white text-black border-white'
+                      : 'bg-white/10 text-zinc-400 border-white/10'
+                  }`}
+                >
+                  {systemGateway === 'vpn' ? 'VPN' : 'DIRECT'}
+                </span>
+              </div>
+
+              <div
+                ref={systemDotRef}
+                className={`absolute -right-1.5 top-1/2 -translate-y-1/2 z-10 w-3 h-3 rounded-full border-2 border-[#0b0c10] shadow-md ${
+                  systemGateway === 'vpn' ? 'bg-white ring-2 ring-white/50' : 'bg-zinc-500 ring-2 ring-white/20'
+                }`}
+              />
+            </div>
+
+            {/* Section Divider */}
+            <div className="flex items-center justify-between px-1 mr-4 pt-1.5 pb-0.5 shrink-0 text-zinc-500">
+              <span className="text-[9px] font-semibold uppercase tracking-wider">Configured Apps</span>
+              <span className="text-[9px] font-mono">{configuredApps.length}</span>
+            </div>
+
+            {/* Scrollable Configured App Nodes */}
+            <div
+              ref={appsScrollRef}
+              onScroll={scheduleWireUpdate}
+              className="flex-1 min-h-0 overflow-y-auto space-y-1.5 py-1 px-1 -mx-1"
+            >
+              {appItems.length === 0 ? (
+                <div className="h-full min-h-[140px] mr-4 flex flex-col items-center justify-center text-center p-3 rounded-xl bg-black/20 border border-white/5 space-y-1 text-zinc-500">
+                  <Layers className="w-5 h-5 text-zinc-600 mb-0.5" />
+                  <span className="text-[10px] font-medium text-zinc-400">No custom apps</span>
+                  <span className="text-[9px] text-zinc-500 leading-tight">
+                    Use + Add .exe or quick presets above
+                  </span>
+                </div>
+              ) : (
+                appItems.map(({ appPath, visual, baseName }) => {
+                  const rawRoute = appRoutes[appPath] || (systemGateway === 'vpn' ? 'direct' : 'vpn');
+                  const currentRoute: AppSplitTarget =
+                    rawRoute === 'ghost_lane' && (!showGhostLaneGateway || systemGateway !== 'vpn')
+                      ? 'direct'
+                      : rawRoute;
+                  const isVpn = currentRoute === 'vpn';
+                  const isGhost = currentRoute === 'ghost_lane';
+                  const isSelected = selectedSourceId === appPath;
+
+                  return (
+                    <div
+                      key={appPath}
+                      onClick={() => handleToggleApp(appPath)}
+                      onMouseDown={(e) => handleStartDrag(appPath, e)}
+                      className={`contain-row h-[46px] mr-4 rounded-xl relative group cursor-pointer border flex items-center justify-between px-2 ${
+                        isSelected
+                          ? 'bg-white/[0.12] border-white/75 shadow-[0_0_12px_rgba(255,255,255,0.16)] text-white'
+                          : isVpn
+                            ? 'bg-white/[0.08] border-white/25 hover:border-white/40 text-white'
+                            : isGhost
+                              ? 'bg-emerald-500/[0.06] border-emerald-400/25 hover:border-emerald-400/45 text-emerald-100'
+                              : 'bg-white/[0.03] border-white/10 hover:border-white/20 text-zinc-300'
+                      }`}
+                      title={
+                        showGhostLaneGateway && systemGateway === 'vpn' && isAbsoluteExePath(appPath)
+                          ? 'Click to cycle VPN, Direct Net & Ghost Lane (or drag wire to gateway)'
+                          : 'Click card to toggle between VPN & Direct'
+                      }
+                    >
+                      <div className="flex items-center space-x-2 min-w-0 flex-1 pr-1.5">
+                        <div
+                          className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 border ${
+                            isVpn
+                              ? 'bg-white/10 border-white/20 text-white'
+                              : isGhost
+                                ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                                : 'bg-white/5 border-white/10 text-zinc-400'
+                          }`}
+                        >
+                          <AppVisualIcon iconType={visual.iconType} className="w-3 h-3" />
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[10px] font-semibold text-white truncate" title={visual.name}>
+                            {visual.name}
+                          </div>
+                          <div className="text-[8px] text-zinc-400 truncate font-mono" title={appPath}>
+                            {baseName}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center space-x-1 shrink-0">
+                        <span
+                          className={`text-[7.5px] font-mono px-1 py-0.5 rounded font-bold uppercase border ${
+                            isVpn
+                              ? 'bg-white text-black border-white'
+                              : isGhost
+                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/35'
+                                : 'bg-white/10 text-zinc-400 border-white/10'
+                          }`}
+                        >
+                          {isVpn ? 'VPN' : isGhost ? 'GHOST' : 'DIRECT'}
+                        </span>
+
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleRemoveApp(appPath);
+                          }}
+                          className="w-5 h-5 rounded-md flex items-center justify-center text-zinc-500 hover:text-white hover:bg-rose-500/20 cursor-pointer"
+                          title="Remove application rule"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+
+                      <div
+                        ref={(el) => {
+                          if (el) appDotRefs.current.set(appPath, el);
+                          else appDotRefs.current.delete(appPath);
+                        }}
+                        className={`absolute -right-1.5 top-1/2 -translate-y-1/2 z-10 w-3 h-3 rounded-full border-2 border-[#0b0c10] shadow-md ${
+                          isVpn
+                            ? 'bg-white ring-2 ring-white/50'
+                            : isGhost
+                              ? 'bg-emerald-400 ring-2 ring-emerald-400/40'
+                              : 'bg-zinc-500 ring-2 ring-white/20'
+                        }`}
+                      />
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Center Spacer for Bezier Wires */}
+          <div className="flex-1 pointer-events-none" />
+
+          {/* Right Column: Fixed Gateways (2 or 3 when Ghost Lane is enabled) */}
+          <div
+            className={`w-[94px] md:w-[126px] h-full flex flex-col pr-2 md:pr-3 z-10 shrink-0 ${
+              showGhostLaneGateway ? 'justify-evenly py-2 gap-1.5' : 'justify-around py-5'
+            }`}
+          >
+            <div
+              onClick={() => handleConnectToGateway('vpn')}
+              onMouseUp={() => handleConnectToGateway('vpn')}
+              className={`${
+                showGhostLaneGateway ? 'p-1.5 md:p-2' : 'p-2'
+              } rounded-2xl border cursor-pointer relative bg-white/[0.07] hover:bg-white/[0.12] border-white/25 hover:border-white/45 shadow-[0_0_20px_rgba(255,255,255,0.08)] flex flex-col items-center text-center space-y-1 group will-change-transform transition-transform duration-150 active:scale-[0.98]`}
+              title="Click to route selected traffic to VPN Tunnel"
+            >
+              <div
+                ref={vpnDotRef}
+                className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-8 rounded-full border-2 border-[#0b0c10] bg-white ring-2 ring-white/50 shadow-md group-hover:scale-110"
+              />
+              <div className="w-7 h-7 rounded-xl bg-white/15 border border-white/30 text-white flex items-center justify-center shadow-inner">
+                <Zap className="w-3.5 h-3.5" />
+              </div>
+              <div>
+                <div className="text-[10.5px] font-bold text-white tracking-tight">VPN Tunnel</div>
+                <div className="text-[8px] text-zinc-400 font-medium">Encrypted</div>
+              </div>
+            </div>
+
+            <div
+              onClick={() => handleConnectToGateway('direct')}
+              onMouseUp={() => handleConnectToGateway('direct')}
+              className={`${
+                showGhostLaneGateway ? 'p-1.5 md:p-2' : 'p-2'
+              } rounded-2xl border cursor-pointer relative bg-white/[0.03] hover:bg-white/[0.07] border-white/10 hover:border-white/25 shadow-sm flex flex-col items-center text-center space-y-1 group will-change-transform transition-transform duration-150 active:scale-[0.98]`}
+              title="Click to route selected traffic directly to Internet (Userspace)"
+            >
+              <div
+                ref={directDotRef}
+                className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-8 rounded-full border-2 border-[#0b0c10] bg-zinc-500 ring-2 ring-white/20 shadow-md group-hover:scale-110"
+              />
+              <div className="w-7 h-7 rounded-xl bg-white/5 border border-white/10 text-zinc-400 flex items-center justify-center shadow-inner">
+                <Globe className="w-3.5 h-3.5" />
+              </div>
+              <div>
+                <div className="text-[10.5px] font-bold text-zinc-300 tracking-tight">Direct Net</div>
+                <div className="text-[8px] text-zinc-500 font-medium">Bypass ISP</div>
+              </div>
+            </div>
+
+            {showGhostLaneGateway && (
+              <div
+                onClick={() => handleConnectToGateway('ghost_lane')}
+                onMouseUp={() => handleConnectToGateway('ghost_lane')}
+                className={`p-1.5 md:p-2 rounded-2xl border cursor-pointer relative bg-emerald-500/[0.07] hover:bg-emerald-500/[0.13] border-emerald-400/25 hover:border-emerald-400/45 shadow-[0_0_18px_rgba(52,211,153,0.08)] flex flex-col items-center text-center space-y-1 group will-change-transform transition-transform duration-150 active:scale-[0.98] ${
+                  systemGateway !== 'vpn' ? 'opacity-45' : ''
+                }`}
+                title={
+                  systemGateway !== 'vpn'
+                    ? 'Ghost Lane Direct requires My System to use VPN'
+                    : 'Click to bypass selected .exe at kernel level via Ghost Lane'
+                }
+              >
+                <div
+                  ref={ghostLaneDotRef}
+                  className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-8 rounded-full border-2 border-[#0b0c10] bg-emerald-400 ring-2 ring-emerald-400/40 shadow-md group-hover:scale-110"
+                />
+                <div className="w-7 h-7 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shadow-inner">
+                  <GhostLaneIcon className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <div className="text-[10.5px] font-bold text-emerald-200 tracking-tight">Ghost Lane</div>
+                  <div className="text-[8px] text-emerald-300/70 font-medium">
+                    {systemGateway !== 'vpn'
+                      ? 'Needs VPN Sys'
+                      : activeTunBackend === 'wintun'
+                        ? 'Wintun Fallback'
+                        : 'Kernel Direct'}
+                  </div>
+                </div>
+              </div>
             )}
           </div>
         </div>
-
-        {/* Center Spacer for Bezier Wires */}
-        <div className="flex-1 pointer-events-none" />
-
-        {/* Right Column: 2 Fixed Gateways (VPN Tunnel & Direct Internet) */}
-        <div className="w-[94px] h-full flex flex-col justify-around py-5 pr-2 z-10 shrink-0">
-          {/* VPN Tunnel Gateway Node */}
-          <div
-            id="node-gateway-vpn"
-            onClick={() => handleConnectToGateway('vpn')}
-            onMouseUp={() => handleConnectToGateway('vpn')}
-            className="p-2 rounded-2xl border cursor-pointer relative bg-white/[0.07] hover:bg-white/[0.12] border-white/25 hover:border-white/45 shadow-[0_0_20px_rgba(255,255,255,0.08)] flex flex-col items-center text-center space-y-1 group will-change-transform transition-transform duration-150 active:scale-[0.98]"
-            title="Click to route selected traffic to VPN Tunnel"
-          >
-            {/* Left Connection Dock Socket */}
-            <div
-              ref={vpnDotRef}
-              id="dot-gateway-vpn"
-              className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-8 rounded-full border-2 border-[#0b0c10] bg-white ring-2 ring-white/50 shadow-md group-hover:scale-110"
-            />
-
-            <div className="w-7 h-7 rounded-xl bg-white/15 border border-white/30 text-white flex items-center justify-center shadow-inner">
-              <Zap className="w-3.5 h-3.5" />
-            </div>
-            <div>
-              <div className="text-[10.5px] font-bold text-white tracking-tight">VPN Tunnel</div>
-              <div className="text-[8px] text-zinc-400 font-medium">Encrypted</div>
-            </div>
-          </div>
-
-          {/* Direct Internet Gateway Node */}
-          <div
-            id="node-gateway-direct"
-            onClick={() => handleConnectToGateway('direct')}
-            onMouseUp={() => handleConnectToGateway('direct')}
-            className="p-2 rounded-2xl border cursor-pointer relative bg-white/[0.03] hover:bg-white/[0.07] border-white/10 hover:border-white/25 shadow-sm flex flex-col items-center text-center space-y-1 group will-change-transform transition-transform duration-150 active:scale-[0.98]"
-            title="Click to route selected traffic directly to Internet"
-          >
-            {/* Left Connection Dock Socket */}
-            <div
-              ref={directDotRef}
-              id="dot-gateway-direct"
-              className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-8 rounded-full border-2 border-[#0b0c10] bg-zinc-500 ring-2 ring-white/20 shadow-md group-hover:scale-110"
-            />
-
-            <div className="w-7 h-7 rounded-xl bg-white/5 border border-white/10 text-zinc-400 flex items-center justify-center shadow-inner">
-              <Globe className="w-3.5 h-3.5" />
-            </div>
-            <div>
-              <div className="text-[10.5px] font-bold text-zinc-300 tracking-tight">Direct Net</div>
-              <div className="text-[8px] text-zinc-500 font-medium">Bypass ISP</div>
-            </div>
-          </div>
-        </div>
       </div>
-    </div>
+
+      {/* Smart First-Time Ghost Lane Recommendation Modal */}
+      {showGhostLanePromo &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={dismissGhostLanePromo}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4 select-none"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="modern-surface rounded-3xl w-full max-w-sm p-4 shadow-2xl border border-emerald-400/25 space-y-3"
+            >
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
+                    <GhostLaneIcon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white tracking-tight">
+                      Ghost Lane Plugin Recommended
+                    </div>
+                    <div className="text-[10px] text-emerald-300/80">
+                      Faster kernel bypass for your Direct apps
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={dismissGhostLanePromo}
+                  className="text-zinc-400 hover:text-white transition cursor-pointer shrink-0 p-1 rounded-lg hover:bg-white/10"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <p className="text-[11px] text-zinc-300 leading-relaxed">
+                You have apps routed to <span className="text-white font-semibold">Direct Net</span> while
+                Windows traffic goes through VPN. Installing the <span className="text-emerald-300 font-semibold">Ghost Lane</span> kernel driver gives you:
+              </p>
+
+              <div className="rounded-2xl bg-[#121317] border border-white/10 p-2.5 space-y-2 text-[10.5px]">
+                <div className="flex items-start gap-2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-1.5 shrink-0" />
+                  <p className="text-zinc-300 leading-snug">
+                    <strong className="text-white">Kernel-Level Bypass:</strong> Excluded <code className="font-mono text-emerald-300">.exe</code> apps bypass VPN directly in the Windows kernel without Wintun userspace overhead.
+                  </p>
+                </div>
+                <div className="flex items-start gap-2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-1.5 shrink-0" />
+                  <p className="text-zinc-300 leading-snug">
+                    <strong className="text-white">Lower Latency & Stability:</strong> Ideal for games, Discord, and local apps with zero extra packet copying.
+                  </p>
+                </div>
+                <div className="flex items-start gap-2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-1.5 shrink-0" />
+                  <p className="text-zinc-300 leading-snug">
+                    <strong className="text-white">Live 3-Way Routing:</strong> Unlocks the <strong className="text-emerald-300">Ghost Lane</strong> gateway box right here for drag-and-drop hot-reload.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={dismissGhostLanePromo}
+                  className="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-300 hover:text-white text-[11px] font-medium cursor-pointer transition-colors"
+                >
+                  Maybe Later
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissGhostLanePromo();
+                    onOpenPlugins?.();
+                  }}
+                  className="px-3.5 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-black text-[11px] font-semibold cursor-pointer transition-colors inline-flex items-center gap-1 shadow-sm"
+                >
+                  <span>Open Plugins</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 });

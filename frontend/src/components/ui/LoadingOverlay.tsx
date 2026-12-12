@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Lottie } from 'lottie-react';
-import terminalLottie from './assets/terminal_lottie_white.json';
+import terminalLottie from '../../assets/terminal_lottie_white.json';
+import settingLottie from '../../assets/setting_lottie_white.json';
 import { TextAnimate } from './TextAnimate';
 
-export type LoadingVariant = 'terminal' | 'radar' | 'sync' | 'connect' | 'update';
+export type LoadingVariant = 'terminal' | 'sync' | 'update' | 'driver';
 
 export interface LoadingOptions {
   title?: string;
@@ -22,7 +23,7 @@ type LoadingListener = (state: { isVisible: boolean; options: LoadingOptions }) 
 
 class LoadingManager {
   private listeners: Set<LoadingListener> = new Set();
-  private timer: any = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
   private state = {
     isVisible: false,
     options: {
@@ -51,21 +52,10 @@ class LoadingManager {
     }
   }
 
-  show(titleOrOptions?: string | LoadingOptions, message?: string, variant: LoadingVariant = 'terminal') {
+  show(opts: LoadingOptions = {}) {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
-    }
-
-    let opts: LoadingOptions = {};
-    if (typeof titleOrOptions === 'string') {
-      opts = {
-        title: titleOrOptions,
-        message: message || '',
-        variant: variant || 'terminal',
-      };
-    } else if (titleOrOptions) {
-      opts = titleOrOptions;
     }
 
     this.state = {
@@ -82,7 +72,8 @@ class LoadingManager {
       },
     };
 
-    const maxTimeout = opts.timeout ?? (opts.variant === 'update' ? 0 : 15000);
+    const maxTimeout =
+      opts.timeout ?? (opts.variant === 'update' ? 0 : opts.variant === 'driver' ? 30000 : 15000);
     if (maxTimeout > 0) {
       this.timer = setTimeout(() => {
         this.hide();
@@ -145,8 +136,7 @@ export function LoadingOverlay() {
       return;
     }
 
-    if (options.variant === 'update') {
-      // In update mode, success phase only triggers when explicitly complete (progress 100 or ready)
+    if (options.variant === 'update' || options.variant === 'driver') {
       if (options.progress !== undefined && options.progress >= 100) {
         setIsSuccessPhase(true);
       } else {
@@ -155,7 +145,6 @@ export function LoadingOverlay() {
       return;
     }
 
-    // For standard operations (like Add Config or Add Subscription), transition to success after delay
     setIsSuccessPhase(false);
     const delay = options.successAfterMs ?? 3000;
     const timer = setTimeout(() => {
@@ -173,7 +162,6 @@ export function LoadingOverlay() {
       return;
     }
 
-    // Set initial snapshot immediately
     const initCompleted = Math.min(100, Math.max(0, Math.round(progressRef.current)));
     setSnapshotProgress({
       completed: initCompleted,
@@ -218,7 +206,7 @@ export function LoadingOverlay() {
             transition={{ type: 'spring', stiffness: 380, damping: 26 }}
             className="flex flex-col items-center text-center max-w-sm"
           >
-            {/* Signature Terminal Lottie Animation for all overlays */}
+            {/* Signature Terminal Lottie Animation */}
             <div className="relative w-32 h-32 flex items-center justify-center mb-3">
               <div className="w-28 h-28 flex items-center justify-center relative">
                 <motion.div
@@ -235,7 +223,8 @@ export function LoadingOverlay() {
                   className="absolute inset-0 rounded-full bg-white/15 blur-xl -z-10"
                 />
                 <Lottie
-                  src={terminalLottie}
+                  key={options.variant === 'driver' ? 'driver-lottie' : 'terminal-lottie'}
+                  src={options.variant === 'driver' ? settingLottie : terminalLottie}
                   loop
                   autoplay
                   className="w-28 h-28 drop-shadow-[0_0_24px_rgba(255,255,255,0.85)]"
@@ -262,8 +251,6 @@ export function LoadingOverlay() {
                       <div className="flex items-center justify-center">
                         <TextAnimate
                           key={`txt-${updateTick}`}
-                          animation="slideLeft"
-                          by="character"
                           duration={0.3}
                           className="text-[22px] font-black text-white tracking-normal drop-shadow-[0_0_18px_rgba(255,255,255,0.95)]"
                         >
@@ -280,6 +267,36 @@ export function LoadingOverlay() {
                     </motion.div>
                   </AnimatePresence>
                 </div>
+              ) : options.variant === 'driver' && !isSuccessPhase ? (
+                <motion.div
+                  key="driver-loading-block"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
+                  transition={{ duration: 0.25 }}
+                  className="flex flex-col items-center text-center"
+                >
+                  <TextAnimate
+                    duration={0.32}
+                    className="text-[17px] font-bold text-white tracking-tight leading-snug drop-shadow-[0_0_16px_rgba(255,255,255,0.85)]"
+                  >
+                    {options.title || 'Loading Driver'}
+                  </TextAnimate>
+                  <AnimatePresence mode="wait">
+                    {options.message && (
+                      <motion.p
+                        key={options.message}
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{ duration: 0.32, ease: 'easeInOut' }}
+                        className="text-[11px] text-zinc-400 font-normal mt-1.5 max-w-[290px] leading-relaxed min-h-[18px]"
+                      >
+                        {options.message}
+                      </motion.p>
+                    )}
+                  </AnimatePresence>
+                </motion.div>
               ) : (
                 <AnimatePresence mode="wait">
                   {!isSuccessPhase ? (
@@ -309,18 +326,11 @@ export function LoadingOverlay() {
                       transition={{ duration: 0.2 }}
                       className="flex flex-col items-center text-center"
                     >
-                      {/* Header with slideLeft character-by-character animation */}
                       <div className="flex items-center justify-center flex-wrap gap-x-2">
-                        <TextAnimate
-                          animation="slideLeft"
-                          by="character"
-                          className="text-[16px] font-semibold text-zinc-300 tracking-tight"
-                        >
+                        <TextAnimate className="text-[16px] font-semibold text-zinc-300 tracking-tight">
                           {options.successTitle || 'Process'}
                         </TextAnimate>
                         <TextAnimate
-                          animation="slideLeft"
-                          by="character"
                           delay={0.24}
                           className="text-[17px] font-black text-white tracking-normal drop-shadow-[0_0_18px_rgba(255,255,255,1)]"
                         >
@@ -343,3 +353,4 @@ export function LoadingOverlay() {
     </AnimatePresence>
   );
 }
+

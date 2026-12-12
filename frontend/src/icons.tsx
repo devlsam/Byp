@@ -4,8 +4,7 @@ import { config, type IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import '@fortawesome/fontawesome-svg-core/styles.css';
 
 import {
-  faPowerOff,
-  faShieldHalved,
+  faShuffle,
   faArrowUp,
   faArrowDown,
   faPlus,
@@ -21,7 +20,6 @@ import {
   faMinus,
   faBolt,
   faChevronRight,
-  faDatabase,
   faCheck,
   faFolderOpen,
   faMicrochip,
@@ -32,8 +30,6 @@ import {
   faCircleQuestion,
   faTowerBroadcast,
   faGamepad,
-  faRoute,
-  faFilter,
   faWandMagicSparkles,
   faHeadphones,
   faDesktop,
@@ -41,8 +37,25 @@ import {
   faPenToSquare,
   faCopy,
   faBoxesPacking,
+  faPuzzlePiece,
+  faDownload,
+  faTerminal,
+  faPause,
+  faPlay,
+  faExpand,
+  faLink,
+  faFileImport,
+  faArrowsUpDown,
+  faCircleCheck,
+  faClone,
+  faWrench,
+  faStar,
+  faGripVertical,
+  faEllipsisVertical,
+  faChevronDown,
+  faPlug,
 } from '@fortawesome/free-solid-svg-icons';
-import { faObjectUngroup } from '@fortawesome/free-regular-svg-icons';
+import { faObjectUngroup, faStar as faStarRegular } from '@fortawesome/free-regular-svg-icons';
 
 // Ensure FontAwesome doesn't dynamically inject <style> tags into head at runtime
 config.autoAddCss = false;
@@ -86,8 +99,7 @@ function createIcon(iconDef: IconDefinition, displayName: string) {
 }
 
 // 100% Offline Local FontAwesome Icons
-export const Power = createIcon(faPowerOff, 'Power');
-export const Shield = createIcon(faShieldHalved, 'Shield');
+export const Shuffle = createIcon(faShuffle, 'Shuffle');
 export const ArrowUp = createIcon(faArrowUp, 'ArrowUp');
 export const ArrowDown = createIcon(faArrowDown, 'ArrowDown');
 export const Plus = createIcon(faPlus, 'Plus');
@@ -95,7 +107,6 @@ export const Trash2 = createIcon(faTrashCan, 'Trash2');
 export const RefreshCw = createIcon(faArrowsRotate, 'RefreshCw');
 export const FileCode = createIcon(faFileCode, 'FileCode');
 export const Settings = createIcon(faGear, 'Settings');
-export const SettingsIcon = createIcon(faGear, 'SettingsIcon');
 export const Search = createIcon(faMagnifyingGlass, 'Search');
 export const Wifi = createIcon(faWifi, 'Wifi');
 export const Server = createIcon(faServer, 'Server');
@@ -104,7 +115,6 @@ export const X = createIcon(faXmark, 'X');
 export const Minus = createIcon(faMinus, 'Minus');
 export const Zap = createIcon(faBolt, 'Zap');
 export const ChevronRight = createIcon(faChevronRight, 'ChevronRight');
-export const Database = createIcon(faDatabase, 'Database');
 export const Check = createIcon(faCheck, 'Check');
 export const FolderOpen = createIcon(faFolderOpen, 'FolderOpen');
 export const Cpu = createIcon(faMicrochip, 'Cpu');
@@ -114,10 +124,7 @@ export const Info = createIcon(faCircleInfo, 'Info');
 export const AlertTriangle = createIcon(faTriangleExclamation, 'AlertTriangle');
 export const HelpCircle = createIcon(faCircleQuestion, 'HelpCircle');
 export const Radio = createIcon(faTowerBroadcast, 'Radio');
-export const ShieldCheck = createIcon(faShieldHalved, 'ShieldCheck');
 export const Gamepad = createIcon(faGamepad, 'Gamepad');
-export const Route = createIcon(faRoute, 'Route');
-export const Filter = createIcon(faFilter, 'Filter');
 export const Sparkles = createIcon(faWandMagicSparkles, 'Sparkles');
 export const Headphones = createIcon(faHeadphones, 'Headphones');
 export const Monitor = createIcon(faDesktop, 'Monitor');
@@ -126,6 +133,24 @@ export const ObjectUngroup = createIcon(faObjectUngroup, 'ObjectUngroup');
 export const Edit = createIcon(faPenToSquare, 'Edit');
 export const Copy = createIcon(faCopy, 'Copy');
 export const BoxesPacking = createIcon(faBoxesPacking, 'BoxesPacking');
+export const PuzzlePiece = createIcon(faPuzzlePiece, 'PuzzlePiece');
+export const Download = createIcon(faDownload, 'Download');
+export const Terminal = createIcon(faTerminal, 'Terminal');
+export const Pause = createIcon(faPause, 'Pause');
+export const Play = createIcon(faPlay, 'Play');
+export const Maximize2 = createIcon(faExpand, 'Maximize2');
+export const LinkIcon = createIcon(faLink, 'LinkIcon');
+export const FileImport = createIcon(faFileImport, 'FileImport');
+export const ArrowUpDown = createIcon(faArrowsUpDown, 'ArrowUpDown');
+export const CheckCircle = createIcon(faCircleCheck, 'CheckCircle');
+export const Clone = createIcon(faClone, 'Clone');
+export const Wrench = createIcon(faWrench, 'Wrench');
+export const Star = createIcon(faStar, 'Star');
+export const StarOutline = createIcon(faStarRegular, 'StarOutline');
+export const GripVertical = createIcon(faGripVertical, 'GripVertical');
+export const MoreVertical = createIcon(faEllipsisVertical, 'MoreVertical');
+export const ChevronDown = createIcon(faChevronDown, 'ChevronDown');
+export const Plug = createIcon(faPlug, 'Plug');
 
 // Custom Brand Application Logo (Lightning Bolt + Star Wing Emblem)
 export const AppLogo = React.forwardRef<SVGSVGElement, React.SVGProps<SVGSVGElement>>(
@@ -191,4 +216,87 @@ export const ZeltunIcon = React.forwardRef<SVGSVGElement, React.SVGProps<SVGSVGE
   )
 );
 ZeltunIcon.displayName = 'ZeltunIcon';
+
+// Ghost Lane Kernel Split-Tunnel Plugin Icon
+export const GhostLaneIcon = React.forwardRef<SVGSVGElement, React.SVGProps<SVGSVGElement>>(
+  ({ className = 'w-4 h-4', fill = 'currentColor', ...props }, ref) => (
+    <svg
+      ref={ref}
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="3 2.5 19.75 19.75"
+      fill="none"
+      className={className}
+      {...props}
+    >
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M10.85 4.25H17.25L20.75 7.75V14.85L16.15 19.45L13.85 16.5L10.55 19.8L8.3 17.55L5 20.85V10.1L10.85 4.25ZM10.9 9.6L9.9 11.6H12.15L13.15 9.6H10.9ZM15.75 9.6L14.75 11.6H17L18 9.6H15.75Z"
+        fill={fill}
+      />
+    </svg>
+  )
+);
+GhostLaneIcon.displayName = 'GhostLaneIcon';
+
+// Minimalist Square Expand & Compact Restore Icons for TitleBar
+export const WindowExpandIcon = React.forwardRef<SVGSVGElement, React.SVGProps<SVGSVGElement>>(
+  ({ className = 'w-3.5 h-3.5', ...props }, ref) => (
+    <svg
+      ref={ref}
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      {...props}
+    >
+      <rect x="3.5" y="3.5" width="9" height="9" rx="1.75" />
+    </svg>
+  )
+);
+WindowExpandIcon.displayName = 'WindowExpandIcon';
+
+export const WindowCompactIcon = React.forwardRef<SVGSVGElement, React.SVGProps<SVGSVGElement>>(
+  ({ className = 'w-3.5 h-3.5', ...props }, ref) => (
+    <svg
+      ref={ref}
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      {...props}
+    >
+      <rect x="2.75" y="5.25" width="8" height="8" rx="1.5" />
+      <path d="M5.5 5.25V4A1.25 1.25 0 0 1 6.75 2.75H12A1.25 1.25 0 0 1 13.25 4v5.25A1.25 1.25 0 0 1 12 10.5h-1.25" />
+    </svg>
+  )
+);
+WindowCompactIcon.displayName = 'WindowCompactIcon';
+
+export const TelegramIcon = React.forwardRef<SVGSVGElement, React.SVGProps<SVGSVGElement>>(
+  ({ className = 'w-4 h-4', fill = 'currentColor', ...props }, ref) => (
+    <svg
+      ref={ref}
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      className={className}
+      {...props}
+    >
+      <path
+        d="M21.93 3.47a1 1 0 0 0-1.08-.17L2.64 10.74a1.05 1.05 0 0 0 .08 1.98l4.53 1.44 1.73 5.56a.9.9 0 0 0 1.49.38l2.53-2.55 4.94 3.63a1.05 1.05 0 0 0 1.65-.63l2.63-16.05a1 1 0 0 0-.29-1.03ZM9.66 14.37l-.38 3.24-1.2-3.85 9.86-6.29-8.28 6.9Z"
+        fill={fill}
+      />
+    </svg>
+  )
+);
+TelegramIcon.displayName = 'TelegramIcon';
 

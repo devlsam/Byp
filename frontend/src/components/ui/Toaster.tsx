@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, AppLogo } from './icons';
+import { X, AppLogo } from '../../icons';
 
 export interface ToastItem {
   id: string;
@@ -13,6 +13,7 @@ export interface ToastItem {
 type Listener = (toasts: ToastItem[]) => void;
 let toastsList: ToastItem[] = [];
 let listeners: Listener[] = [];
+const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function emitChange() {
   for (const listener of listeners) {
@@ -20,59 +21,53 @@ function emitChange() {
   }
 }
 
+function removeToast(id: string) {
+  const timer = toastTimers.get(id);
+  if (timer) {
+    clearTimeout(timer);
+    toastTimers.delete(id);
+  }
+  toastsList = toastsList.filter((t) => t.id !== id);
+  emitChange();
+}
+
 function addToast(item: ToastItem) {
   toastsList = [...toastsList, item];
   emitChange();
 
   const duration = item.duration || 3600;
-  setTimeout(() => {
+  const timer = setTimeout(() => {
+    toastTimers.delete(item.id);
     removeToast(item.id);
   }, duration);
+  toastTimers.set(item.id, timer);
 }
 
-function removeToast(id: string) {
-  toastsList = toastsList.filter((t) => t.id !== id);
-  emitChange();
+function createToast(type: ToastItem['type'], title: string, description?: string, duration = 3600) {
+  addToast({
+    id: Math.random().toString(36).substring(2, 9),
+    type,
+    title,
+    description,
+    duration,
+  });
 }
 
 export const toast = {
   success: (title: string, description?: string, duration = 3600) => {
-    addToast({
-      id: Math.random().toString(36).substring(2, 9),
-      type: 'success',
-      title,
-      description,
-      duration,
-    });
+    createToast('success', title, description, duration);
   },
   error: (title: string, description?: string, duration = 4200) => {
-    addToast({
-      id: Math.random().toString(36).substring(2, 9),
-      type: 'error',
-      title,
-      description,
-      duration,
-    });
+    createToast('error', title, description, duration);
   },
   info: (title: string, description?: string, duration = 3600) => {
-    addToast({
-      id: Math.random().toString(36).substring(2, 9),
-      type: 'info',
-      title,
-      description,
-      duration,
-    });
-  },
-  dismiss: (id: string) => {
-    removeToast(id);
+    createToast('info', title, description, duration);
   },
 };
 
 /**
- * Ultra-Minimalist Frosted Glass Dynamic Island Toaster
- * Originates directly around the top-left brand logo (center at 33px, 30px).
- * Displays the authentic AppLogo in its true form with ZERO checkmarks or icon replacements.
- * The frosted-glass capsule expands horizontally to the right across the top bar.
+ * Ultra-Minimalist Frosted Glass Dynamic Island Toaster.
+ * Originates directly around the top-left brand logo and expands horizontally.
  */
 export const Toaster: React.FC = () => {
   const [items, setItems] = useState<ToastItem[]>([]);
@@ -125,7 +120,7 @@ export const Toaster: React.FC = () => {
               scale: 0.95,
             }}
             animate={{
-              width: 320,
+              width: 304,
               height: 44,
               borderRadius: 22,
               opacity: 1,
@@ -153,12 +148,12 @@ export const Toaster: React.FC = () => {
             }}
             className="pointer-events-auto relative overflow-hidden flex items-center justify-between border cursor-default"
           >
-            {/* Left: Authentic Brand Application Logo (centered perfectly in 44x44 circle) */}
+            {/* Left: Authentic Brand Application Logo */}
             <div className="w-[44px] h-[44px] flex items-center justify-center shrink-0">
               <AppLogo className="w-8 h-8 text-white drop-shadow-[0_0_12px_rgba(255,255,255,0.85)]" />
             </div>
 
-            {/* Center: Dynamic Message Content expanding from around the icon */}
+            {/* Center: Dynamic Message Content */}
             <motion.div
               initial={{ opacity: 0, x: -8, filter: 'blur(3px)' }}
               animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}

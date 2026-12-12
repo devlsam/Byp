@@ -11,9 +11,9 @@ import {
 import {
   PrecisionTrackControl,
   SegmentedControl,
-  TunToggleRow,
+  SwitchRow,
   type SegmentedOption,
-} from './TunPrimitives';
+} from '../../ui/Controls';
 
 interface TunTuningSectionProps {
   settings: Settings;
@@ -76,14 +76,14 @@ export const TunTuningSection: React.FC<TunTuningSectionProps> = React.memo(
           onCommit={handleCommitMtu}
         />
 
-        {/* Unified Buffer & UDP Session Panel */}
-        <div className="rounded-xl bg-[#121317] border border-white/[0.06] divide-y divide-white/[0.06] overflow-hidden">
-          <div className="px-3 py-1.5 flex items-center justify-between gap-3">
-            <div className="min-w-0">
+        {/* Unified Buffer & UDP Session Panel (stacked Compact, side-by-side Landscape) */}
+        <div className="rounded-xl bg-[#121317] border border-white/[0.06] divide-y md:divide-y-0 md:divide-x divide-white/[0.06] md:grid md:grid-cols-2 overflow-hidden">
+          <div className="px-2.5 py-1.5 flex items-center justify-between gap-3 md:flex-col md:items-stretch md:gap-1">
+            <div className="min-w-0 md:flex md:items-center md:justify-between md:gap-2">
               <div className="text-[11px] font-semibold text-white">WinTUN Ring Buffer</div>
               <div className="text-[9.5px] text-zinc-400">Queue capacity</div>
             </div>
-            <div className="w-[144px] shrink-0">
+            <div className="w-[144px] md:w-full shrink-0">
               <SegmentedControl
                 ariaLabel="WinTUN Ring Buffer"
                 options={RING_OPTIONS}
@@ -94,7 +94,7 @@ export const TunTuningSection: React.FC<TunTuningSectionProps> = React.memo(
             </div>
           </div>
 
-          <div className="px-3 py-1.5 space-y-1">
+          <div className="px-2.5 py-1.5 space-y-1">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold text-white">UDP Session Timeout</span>
               <span className="text-[9.5px] text-zinc-400">Idle NAT reclaim</span>
@@ -109,10 +109,12 @@ export const TunTuningSection: React.FC<TunTuningSectionProps> = React.memo(
           </div>
         </div>
 
-        <TunToggleRow
-          item={GAMING_QOS_ITEM}
+        <SwitchRow
+          title={GAMING_QOS_ITEM.title}
+          description={GAMING_QOS_ITEM.desc}
           enabled={Boolean(settings.zeltunGamingQos)}
-          onToggleKey={onToggleKey}
+          onToggle={() => onToggleKey(GAMING_QOS_ITEM.key)}
+          compact
         />
       </div>
     );

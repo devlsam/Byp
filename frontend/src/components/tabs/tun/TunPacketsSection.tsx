@@ -2,7 +2,7 @@ import React, { useCallback } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { Settings } from '../../../../bindings/changeme/internal/storage/models';
 import { MSS_PRESETS, PACKET_TOGGLES, type BooleanSettingKey } from './tunConfig';
-import { PrecisionTrackControl, TunToggleRow } from './TunPrimitives';
+import { PrecisionTrackControl, SwitchRow } from '../../ui/Controls';
 
 interface TunPacketsSectionProps {
   settings: Settings;
@@ -36,10 +36,11 @@ export const TunPacketsSection: React.FC<TunPacketsSectionProps> = React.memo(
 
           return (
             <div key={item.key}>
-              <TunToggleRow
-                item={item}
+              <SwitchRow
+                title={item.title}
+                description={item.desc}
                 enabled={enabled}
-                onToggleKey={onToggleKey}
+                onToggle={() => onToggleKey(item.key)}
                 variant="divided"
               />
 

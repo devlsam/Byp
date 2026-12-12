@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Trash2, AlertTriangle, HelpCircle, X } from './icons';
+import { Trash2, AlertTriangle, HelpCircle, X } from '../../icons';
 
 export interface ConfirmOptions {
   title: string;
@@ -186,3 +186,4 @@ export const ConfirmModal: React.FC = () => {
     </AnimatePresence>
   );
 };
+

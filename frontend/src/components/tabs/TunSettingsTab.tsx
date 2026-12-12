@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Settings } from '../../../bindings/changeme/internal/storage/models';
 import { Cpu, Info, RefreshCw } from '../../icons';
-import { toast } from '../../Toaster';
+import { toast } from '../ui/Toaster';
 import {
   BALANCED_DEFAULT_SETTINGS,
   MTU_PRESETS,
@@ -16,7 +16,7 @@ import {
   PrecisionTrackControl,
   SegmentedControl,
   type SegmentedOption,
-} from './tun/TunPrimitives';
+} from '../ui/Controls';
 import { TunAdapterHeaderCard } from './tun/TunAdapterHeaderCard';
 import { TunTuningSection } from './tun/TunTuningSection';
 import { TunShieldSection } from './tun/TunShieldSection';
@@ -26,6 +26,7 @@ interface TunSettingsTabProps {
   settings: Settings;
   connected: boolean;
   mode: string;
+  activeTunBackend?: string;
   isActive?: boolean;
   onSwitchToTun: () => void;
   onUpdateSettings: (patch: Partial<Settings>) => Promise<unknown> | void;
@@ -46,7 +47,15 @@ const PRESET_OPTIONS: SegmentedOption<TunPresetProfile['id']>[] = TUN_PRESET_PRO
  * unified option workspace, and dedicated internal scrolling.
  */
 export const TunSettingsTab: React.FC<TunSettingsTabProps> = React.memo(
-  ({ settings, connected, mode, isActive = true, onSwitchToTun, onUpdateSettings }) => {
+  ({
+    settings,
+    connected,
+    mode,
+    activeTunBackend = '',
+    isActive = true,
+    onSwitchToTun,
+    onUpdateSettings,
+  }) => {
     const activeEngine: TunEngine = settings.tunEngine === 'tun2socks' ? 'tun2socks' : 'zeltun';
     const currentMtu = settings.tunMtu || (activeEngine === 'tun2socks' ? 9000 : 1500);
     const currentMss = settings.zeltunTcpMss || 1360;
@@ -134,10 +143,10 @@ export const TunSettingsTab: React.FC<TunSettingsTabProps> = React.memo(
     const activeSectionIdx = SECTION_TABS.findIndex((t) => t.id === activeSection);
 
     return (
-      <div className="flex-1 min-h-0 flex flex-col px-3.5 py-2.5 space-y-2 overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col px-3.5 py-2 md:px-5 space-y-1.5 overflow-hidden">
         {/* Clean Fixed Header */}
         <div className="flex items-center justify-between gap-2 shrink-0">
-          <h2 className="text-sm font-semibold text-white tracking-tight flex items-center gap-2">
+          <h2 className="text-sm md:text-[15px] font-semibold text-white tracking-tight flex items-center gap-2">
             <Cpu className="w-4 h-4 text-zinc-200 shrink-0" />
             <span>TUN Settings</span>
           </h2>
@@ -146,7 +155,7 @@ export const TunSettingsTab: React.FC<TunSettingsTabProps> = React.memo(
             type="button"
             onClick={handleResetTunDefaults}
             title="Restore balanced TUN defaults"
-            className="px-2.5 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[10px] font-medium text-zinc-300 hover:text-white flex items-center gap-1.5 shrink-0 cursor-pointer will-change-transform transition-transform duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40"
+            className="px-2.5 md:px-3 py-1 md:py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[10px] md:text-[11px] font-medium text-zinc-300 hover:text-white flex items-center gap-1.5 shrink-0 cursor-pointer will-change-transform transition-transform duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40"
           >
             {!isBalancedDefault && (
               <span
@@ -159,9 +168,10 @@ export const TunSettingsTab: React.FC<TunSettingsTabProps> = React.memo(
           </button>
         </div>
 
-        {/* Minimal Virtual Adapter Header & Core Switcher */}
+        {/* Full-Width Virtual Adapter Header & Core Switcher */}
         <TunAdapterHeaderCard
           activeEngine={activeEngine}
+          activeTunBackend={activeTunBackend}
           connected={connected}
           mode={mode}
           currentMtu={currentMtu}
@@ -172,21 +182,24 @@ export const TunSettingsTab: React.FC<TunSettingsTabProps> = React.memo(
 
         {/* Clean Simple Profile Pill Strip (Zeltun) */}
         {activeEngine === 'zeltun' && (
-          <div className="space-y-1 shrink-0">
-            <div className="flex items-center justify-between px-1">
+          <div className="space-y-1 md:space-y-0 md:flex md:items-center md:justify-between md:gap-3 shrink-0">
+            <div className="flex items-center justify-between md:justify-start md:gap-2 px-1">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                 Profile
               </span>
-              <span className="text-[9.5px] font-mono text-zinc-400">
+              <span className="text-[9.5px] font-mono text-zinc-400 md:px-1.5 md:py-0.2 md:rounded md:bg-white/[0.06] md:border md:border-white/10">
                 {activePresetId === null ? 'Custom' : 'Preset'}
               </span>
             </div>
-            <SegmentedControl
-              ariaLabel="Zeltun Optimization Profile"
-              options={PRESET_OPTIONS}
-              value={activePresetId}
-              onChange={handleApplyPresetId}
-            />
+            <div className="md:w-[340px] md:shrink-0">
+              <SegmentedControl
+                ariaLabel="Zeltun Optimization Profile"
+                options={PRESET_OPTIONS}
+                value={activePresetId}
+                onChange={handleApplyPresetId}
+                compact
+              />
+            </div>
           </div>
         )}
 
@@ -225,7 +238,7 @@ export const TunSettingsTab: React.FC<TunSettingsTabProps> = React.memo(
                         tabIndex={isSelected ? 0 : -1}
                         onClick={() => setActiveSection(tab.id)}
                         onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                        className={`relative z-10 py-2 px-1.5 flex items-center justify-center text-[10.5px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/40 transition-colors duration-150 ${
+                        className={`relative z-10 py-1.5 px-1.5 flex items-center justify-center text-[10.5px] font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/40 transition-colors duration-150 ${
                           isSelected ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
                         }`}
                       >
@@ -241,9 +254,9 @@ export const TunSettingsTab: React.FC<TunSettingsTabProps> = React.memo(
                   id={`tun-panel-${activeSection}`}
                   role="tabpanel"
                   aria-labelledby={`tun-tab-${activeSection}`}
-                  className="min-h-0 overflow-y-auto no-scrollbar"
+                  className="min-h-0 overflow-y-auto"
                 >
-                  <div className="p-2.5">
+                  <div className="p-2">
                     {activeSection === 'perf' && (
                       <TunTuningSection
                         settings={settings}
@@ -275,7 +288,7 @@ export const TunSettingsTab: React.FC<TunSettingsTabProps> = React.memo(
               </div>
             ) : (
               <div className="modern-surface rounded-2xl border border-white/10 overflow-hidden flex flex-col max-h-full">
-                <div className="min-h-0 overflow-y-auto no-scrollbar">
+                <div className="min-h-0 overflow-y-auto">
                   <div className="p-3 space-y-2.5">
                     <PrecisionTrackControl
                       label="Adapter MTU"
@@ -316,7 +329,7 @@ export const TunSettingsTab: React.FC<TunSettingsTabProps> = React.memo(
         </div>
 
         {/* Beginner Guidance Footer */}
-        <div className="shrink-0 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.025] border border-white/[0.06] text-[10px] text-zinc-400 leading-snug text-center">
+        <div className="flex shrink-0 items-center justify-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.025] border border-white/[0.06] text-[10px] text-zinc-400 leading-snug text-center">
           <Info className="w-3 h-3 text-zinc-400 shrink-0" />
           <p>
             No technical or coding background? Use{' '}

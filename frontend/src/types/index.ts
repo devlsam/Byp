@@ -5,40 +5,20 @@ export interface TrafficStats {
   totalDownload: number;
 }
 
-export interface ConfigFormState {
-  id: string;
-  name: string;
-  protocol: 'vless' | 'vmess' | 'trojan' | 'shadowsocks';
-  server: string;
-  port: number;
-  uuid: string;
-  password: string;
-  method: string;
-  flow: string;
-  network: 'tcp' | 'ws' | 'grpc';
-  security: 'none' | 'tls' | 'reality';
-  serverName: string;
-  path: string;
-  hostHeader: string;
-  fingerprint: string;
-  publicKey: string;
-  shortId: string;
-  spiderX: string;
-  rawJson: string;
-}
+export type AppTab = 'connect' | 'configs' | 'split' | 'tun_settings' | 'socks' | 'plugins' | 'app_settings';
 
-export type AppTab = 'connect' | 'configs' | 'split' | 'tun_settings' | 'socks' | 'app_settings';
+export type AppSplitTarget = 'vpn' | 'direct' | 'ghost_lane';
 
 export interface WireEndpoint {
   id: string;
-  target: 'vpn' | 'direct';
+  target: AppSplitTarget;
   x1: number;
   y1: number;
 }
 
 export interface WirePath {
   id: string;
-  target: 'vpn' | 'direct';
+  target: AppSplitTarget;
   pathD: string;
 }
 

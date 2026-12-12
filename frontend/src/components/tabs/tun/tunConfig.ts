@@ -117,67 +117,7 @@ export interface TunPresetProfile {
   patch: Partial<Settings>;
 }
 
-export const TUN_PRESET_PROFILES: TunPresetProfile[] = [
-  {
-    id: 'balanced',
-    label: 'Balanced',
-    patch: {
-      tunEngine: 'zeltun',
-      tunMtu: 1500,
-      zeltunRingMb: 4,
-      zeltunUdpTimeoutSec: 120,
-      zeltunBlockQuic: true,
-      zeltunGamingQos: true,
-      zeltunCleanDns: true,
-      zeltunStrictLeak: false,
-      zeltunEnableNrpt: true,
-      zeltunBlockIpv6: true,
-      zeltunMssClamp: false,
-      zeltunSniSniff: false,
-      zeltunBypassLan: true,
-    },
-  },
-  {
-    id: 'gaming',
-    label: 'Gaming',
-    patch: {
-      tunEngine: 'zeltun',
-      tunMtu: 1500,
-      zeltunRingMb: 8,
-      zeltunUdpTimeoutSec: 300,
-      zeltunBlockQuic: false,
-      zeltunGamingQos: true,
-      zeltunCleanDns: true,
-      zeltunStrictLeak: false,
-      zeltunEnableNrpt: true,
-      zeltunBlockIpv6: true,
-      zeltunMssClamp: false,
-      zeltunSniSniff: false,
-      zeltunBypassLan: true,
-    },
-  },
-  {
-    id: 'zeroleak',
-    label: 'Zero-Leak',
-    patch: {
-      tunEngine: 'zeltun',
-      tunMtu: 1420,
-      zeltunRingMb: 4,
-      zeltunUdpTimeoutSec: 120,
-      zeltunBlockQuic: true,
-      zeltunGamingQos: true,
-      zeltunCleanDns: true,
-      zeltunStrictLeak: true,
-      zeltunEnableNrpt: true,
-      zeltunBlockIpv6: true,
-      zeltunMssClamp: false,
-      zeltunSniSniff: false,
-      zeltunBypassLan: true,
-    },
-  },
-];
-
-export const BALANCED_DEFAULT_SETTINGS: Partial<Settings> = {
+export const DEFAULT_TUN_SETTINGS: Partial<Settings> = {
   tunConfigVersion: 2,
   tunEngine: 'zeltun',
   tunMtu: 1500,
@@ -195,15 +135,48 @@ export const BALANCED_DEFAULT_SETTINGS: Partial<Settings> = {
   zeltunRingMb: 4,
 };
 
-export function formatCompactBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 B';
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(1)} KB`;
-  const mb = kb / 1024;
-  if (mb < 1024) return `${mb.toFixed(1)} MB`;
-  return `${(mb / 1024).toFixed(2)} GB`;
-}
+export const TUN_PRESET_PROFILES: TunPresetProfile[] = [
+  {
+    id: 'balanced',
+    label: 'Balanced',
+    patch: {
+      tunEngine: DEFAULT_TUN_SETTINGS.tunEngine,
+      tunMtu: DEFAULT_TUN_SETTINGS.tunMtu,
+      zeltunRingMb: DEFAULT_TUN_SETTINGS.zeltunRingMb,
+      zeltunUdpTimeoutSec: DEFAULT_TUN_SETTINGS.zeltunUdpTimeoutSec,
+      zeltunBlockQuic: DEFAULT_TUN_SETTINGS.zeltunBlockQuic,
+      zeltunGamingQos: DEFAULT_TUN_SETTINGS.zeltunGamingQos,
+      zeltunCleanDns: DEFAULT_TUN_SETTINGS.zeltunCleanDns,
+      zeltunStrictLeak: DEFAULT_TUN_SETTINGS.zeltunStrictLeak,
+      zeltunEnableNrpt: DEFAULT_TUN_SETTINGS.zeltunEnableNrpt,
+      zeltunBlockIpv6: DEFAULT_TUN_SETTINGS.zeltunBlockIpv6,
+      zeltunMssClamp: DEFAULT_TUN_SETTINGS.zeltunMssClamp,
+      zeltunSniSniff: DEFAULT_TUN_SETTINGS.zeltunSniSniff,
+      zeltunBypassLan: DEFAULT_TUN_SETTINGS.zeltunBypassLan,
+    },
+  },
+  {
+    id: 'gaming',
+    label: 'Gaming',
+    patch: {
+      ...DEFAULT_TUN_SETTINGS,
+      zeltunRingMb: 8,
+      zeltunUdpTimeoutSec: 300,
+      zeltunBlockQuic: false,
+    },
+  },
+  {
+    id: 'zeroleak',
+    label: 'Zero-Leak',
+    patch: {
+      ...DEFAULT_TUN_SETTINGS,
+      tunMtu: 1420,
+      zeltunStrictLeak: true,
+    },
+  },
+];
+
+export const BALANCED_DEFAULT_SETTINGS: Partial<Settings> = DEFAULT_TUN_SETTINGS;
 
 export function getMtuTag(mtu: number): string {
   if (mtu <= 1280) return 'Minimal';

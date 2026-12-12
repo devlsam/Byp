@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Shield, Sliders, RefreshCw, Server, Check, AlertTriangle } from '../../icons';
+import { Shuffle, Sliders, RefreshCw, Server, Check, AlertTriangle } from '../../icons';
 import { AppService } from '../../../bindings/changeme';
 import type { Settings } from '../../../bindings/changeme/internal/storage/models';
 import type { UpstreamTestResult } from '../../../bindings/changeme/internal/tun/models';
-import { toast } from '../../Toaster';
+import { toast } from '../ui/Toaster';
 
 interface SocksTabProps {
   mode: string;
@@ -141,9 +141,9 @@ export const SocksTab: React.FC<SocksTabProps> = React.memo(({
   };
 
   return (
-    <div className="flex-1 flex flex-col p-5 space-y-3.5 overflow-y-auto no-scrollbar">
-      <div className="flex flex-col space-y-1">
-        <h2 className="text-sm font-semibold text-white tracking-tight flex items-center space-x-2">
+    <div className="flex-1 flex flex-col p-5 md:py-3.5 space-y-3.5 md:space-y-3 overflow-y-auto">
+      <div className="flex flex-col space-y-1 shrink-0">
+        <h2 className="text-sm md:text-[15px] font-semibold text-white tracking-tight flex items-center space-x-2">
           <Sliders className="w-4 h-4 text-zinc-300" />
           <span>Inbound & Upstream Proxy</span>
         </h2>
@@ -153,9 +153,9 @@ export const SocksTab: React.FC<SocksTabProps> = React.memo(({
       </div>
 
       {/* Operating Mode Toggle */}
-      <div className="space-y-2">
+      <div className="space-y-2 shrink-0">
         <span className="text-xs font-semibold text-zinc-300 flex items-center space-x-1.5 px-1">
-          <Shield className="w-3.5 h-3.5 text-zinc-300" />
+          <Shuffle className="w-3.5 h-3.5 text-zinc-300" />
           <span>Operating Mode</span>
         </span>
 
@@ -186,23 +186,26 @@ export const SocksTab: React.FC<SocksTabProps> = React.memo(({
         </p>
       </div>
 
+      {/* Two-Column Equal-Height Cards in Landscape (Upstream + Local Ports) */}
+      <div className="space-y-3.5 md:space-y-0 md:grid md:grid-cols-2 md:gap-3.5 md:items-stretch shrink-0">
       {/* External Upstream Proxy Target for UPSTREAM Mode */}
       <div
-        className={`modern-surface rounded-2xl p-4 space-y-3 border ${
+        className={`modern-surface rounded-2xl p-4 md:p-3.5 flex flex-col justify-between gap-3 border ${
           mode === 'upstream' ? 'border-white/25' : 'border-white/10'
         }`}
       >
+        <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-zinc-200 flex items-center space-x-1.5">
-            <Server className="w-3.5 h-3.5 text-zinc-300" />
+          <span className="text-xs font-semibold text-zinc-200 flex items-center space-x-1.5 whitespace-nowrap">
+            <Server className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
             <span>External TUN Upstream</span>
           </span>
-          <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-white/10 text-zinc-300 border border-white/10 whitespace-nowrap shrink-0">
+          <span className="md:hidden text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-white/10 text-zinc-300 border border-white/10 whitespace-nowrap shrink-0">
             {mode === 'upstream' ? 'Active Target' : 'For Upstream Mode'}
           </span>
         </div>
 
-        <p className="text-[10px] text-zinc-400 leading-relaxed">
+        <p className="md:hidden text-[10px] text-zinc-400 leading-relaxed">
           Point TUN to another client&apos;s SOCKS5 port (e.g. v2rayN, Clash, Nekoray, or SSH). No BYP config needed.
         </p>
 
@@ -265,14 +268,16 @@ export const SocksTab: React.FC<SocksTabProps> = React.memo(({
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-2">
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 mt-auto">
           <button
             type="button"
             disabled={testingUpstream}
             onClick={handleTestUpstream}
-            className="py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 text-xs font-medium cursor-pointer flex items-center justify-center space-x-1.5 active:scale-[0.99] will-change-transform transition-transform duration-150 disabled:opacity-50"
+            className="py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 text-xs font-medium cursor-pointer flex items-center justify-center space-x-1.5 whitespace-nowrap active:scale-[0.99] will-change-transform transition-transform duration-150 disabled:opacity-50"
           >
-            <RefreshCw className={`w-3 h-3 ${testingUpstream ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3 h-3 shrink-0 ${testingUpstream ? 'animate-spin' : ''}`} />
             <span>{testingUpstream ? 'Testing...' : 'Test Proxy'}</span>
           </button>
 
@@ -280,46 +285,48 @@ export const SocksTab: React.FC<SocksTabProps> = React.memo(({
             type="button"
             disabled={savingUpstream}
             onClick={handleSaveUpstream}
-            className="py-2 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold cursor-pointer flex items-center justify-center space-x-1.5 active:scale-[0.99] will-change-transform transition-transform duration-150 disabled:opacity-50"
+            className="py-2 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold cursor-pointer flex items-center justify-center space-x-1.5 whitespace-nowrap active:scale-[0.99] will-change-transform transition-transform duration-150 disabled:opacity-50"
           >
-            <Check className="w-3 h-3 stroke-[2.5]" />
+            <Check className="w-3 h-3 stroke-[2.5] shrink-0" />
             <span>{savingUpstream ? 'Saving...' : 'Save Upstream'}</span>
           </button>
         </div>
       </div>
 
       {/* Local Inbound Ports (Built-in Xray Core) */}
-      <div className="modern-surface rounded-2xl p-4 space-y-3 border border-white/10">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-zinc-300 flex items-center space-x-1.5">
-            <Sliders className="w-3.5 h-3.5 text-zinc-300" />
-            <span>Built-in Xray Inbound Ports</span>
-          </span>
-          <span className="text-[9.5px] font-mono text-zinc-500">127.0.0.1</span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 text-xs">
-          <div>
-            <label className="block text-[10px] font-medium text-zinc-400 mb-1">SOCKS5 Port</label>
-            <input
-              type="number"
-              min={1}
-              max={65535}
-              value={socksPortDraft}
-              onChange={(e) => setSocksPortDraft(e.target.value)}
-              className="w-full px-3 py-1.5 bg-[#121317] border border-white/10 rounded-xl text-white font-mono font-normal text-xs focus:outline-none focus:border-white/40"
-            />
+      <div className="modern-surface rounded-2xl p-4 md:p-3.5 flex flex-col justify-between gap-3 border border-white/10">
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-zinc-300 flex items-center space-x-1.5">
+              <Sliders className="w-3.5 h-3.5 text-zinc-300" />
+              <span>Built-in Xray Inbound Ports</span>
+            </span>
+            <span className="text-[9.5px] font-mono text-zinc-500">127.0.0.1</span>
           </div>
-          <div>
-            <label className="block text-[10px] font-medium text-zinc-400 mb-1">HTTP Port</label>
-            <input
-              type="number"
-              min={1}
-              max={65535}
-              value={httpPortDraft}
-              onChange={(e) => setHttpPortDraft(e.target.value)}
-              className="w-full px-3 py-1.5 bg-[#121317] border border-white/10 rounded-xl text-white font-mono font-normal text-xs focus:outline-none focus:border-white/40"
-            />
+
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div>
+              <label className="block text-[10px] font-medium text-zinc-400 mb-1">SOCKS5 Port</label>
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                value={socksPortDraft}
+                onChange={(e) => setSocksPortDraft(e.target.value)}
+                className="w-full px-3 py-1.5 bg-[#121317] border border-white/10 rounded-xl text-white font-mono font-normal text-xs focus:outline-none focus:border-white/40"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-medium text-zinc-400 mb-1">HTTP Port</label>
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                value={httpPortDraft}
+                onChange={(e) => setHttpPortDraft(e.target.value)}
+                className="w-full px-3 py-1.5 bg-[#121317] border border-white/10 rounded-xl text-white font-mono font-normal text-xs focus:outline-none focus:border-white/40"
+              />
+            </div>
           </div>
         </div>
 
@@ -327,25 +334,28 @@ export const SocksTab: React.FC<SocksTabProps> = React.memo(({
           type="button"
           disabled={savingPorts}
           onClick={handleSaveLocalPorts}
-          className="w-full py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-white text-xs font-medium cursor-pointer active:scale-[0.99] will-change-transform transition-transform duration-150 disabled:opacity-50"
+          className="w-full py-2 mt-auto rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-white text-xs font-medium cursor-pointer active:scale-[0.99] will-change-transform transition-transform duration-150 disabled:opacity-50"
         >
           {savingPorts ? 'Saving...' : 'Save Local Ports'}
         </button>
       </div>
+      </div>
 
-      {/* Emergency Network Reset Button */}
-      <div className="modern-surface rounded-2xl p-4 space-y-2 border border-rose-900/40">
-        <span className="text-xs font-semibold text-rose-400 flex items-center space-x-1.5">
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Emergency Network Reset</span>
-        </span>
-        <p className="text-[10px] text-zinc-400 font-normal leading-relaxed">
-          Clears Windows system proxy and removes orphaned TUN routes immediately.
-        </p>
+      {/* Emergency Network Reset Button (Full-width horizontal banner in Landscape) */}
+      <div className="modern-surface rounded-2xl p-4 md:py-2.5 md:px-4 border border-rose-900/40 md:bg-rose-950/15 flex flex-col space-y-2 md:space-y-0 md:flex-row md:items-center md:justify-between md:gap-4 shrink-0">
+        <div className="space-y-1 md:space-y-0.5 min-w-0">
+          <span className="text-xs font-semibold text-rose-400 flex items-center space-x-1.5">
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Emergency Network Reset</span>
+          </span>
+          <p className="text-[10px] text-zinc-400 font-normal leading-relaxed">
+            Clears Windows system proxy and removes orphaned TUN routes immediately.
+          </p>
+        </div>
         <button
           type="button"
           onClick={onResetNetwork}
-          className="w-full py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center justify-center space-x-2 cursor-pointer active:scale-[0.99] will-change-transform transition-transform duration-150"
+          className="w-full md:w-auto md:px-4 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center justify-center space-x-2 cursor-pointer shrink-0 active:scale-[0.99] will-change-transform transition-transform duration-150"
         >
           <RefreshCw className="w-3.5 h-3.5" />
           <span>Reset Proxy & Routes</span>

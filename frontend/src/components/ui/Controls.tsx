@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import type { BooleanSettingKey, TunToggleItem } from './tunConfig';
 
 interface MonochromeSwitchVisualProps {
   enabled: boolean;
@@ -10,50 +9,55 @@ export const MonochromeSwitchVisual: React.FC<MonochromeSwitchVisualProps> = Rea
   ({ enabled }) => (
     <span
       aria-hidden="true"
-      className={`w-8 h-[18px] rounded-full border flex items-center justify-start px-[2px] shrink-0 transition-colors duration-150 ${
-        enabled
+      className={`w-8 h-[18px] rounded-full border flex items-center justify-start px-[2px] shrink-0 transition-colors duration-150 ${enabled
           ? 'bg-white border-white shadow-[0_0_10px_rgba(255,255,255,0.28)]'
           : 'bg-white/[0.08] border-white/15'
-      }`}
+        }`}
     >
       <span
-        className={`w-3 h-3 rounded-full will-change-transform transition-transform duration-150 ${
-          enabled ? 'translate-x-[14px] bg-black' : 'translate-x-0 bg-zinc-400'
-        }`}
+        className={`w-3 h-3 rounded-full will-change-transform transition-transform duration-150 ${enabled ? 'translate-x-[14px] bg-black' : 'translate-x-0 bg-zinc-400'
+          }`}
       />
     </span>
   )
 );
 MonochromeSwitchVisual.displayName = 'MonochromeSwitchVisual';
 
-interface TunToggleRowProps {
-  item: TunToggleItem;
+export interface SwitchRowProps {
+  title: string;
+  description: string;
+  badge?: string;
   enabled: boolean;
-  onToggleKey: (key: BooleanSettingKey) => void;
-  variant?: 'standalone' | 'divided';
+  disabled?: boolean;
+  compact?: boolean;
+  onToggle: () => void;
+  variant?: 'standalone' | 'divided' | 'embedded';
 }
 
 /**
- * Minimal, breathable toggle row using a single semantic button[role="switch"]
- * supporting both standalone card rows and hairline-divided unified list rows.
+ * Unified accessible switch row shared across Settings, TUN, and Plugins tabs.
  */
-export const TunToggleRow: React.FC<TunToggleRowProps> = React.memo(
-  ({ item, enabled, onToggleKey, variant = 'standalone' }) => {
-    const handleToggle = useCallback(() => {
-      onToggleKey(item.key);
-    }, [onToggleKey, item.key]);
-
+export const SwitchRow: React.FC<SwitchRowProps> = React.memo(
+  ({
+    title,
+    description,
+    badge,
+    enabled,
+    disabled = false,
+    compact = false,
+    onToggle,
+    variant = 'standalone',
+  }) => {
+    const padY = compact ? 'py-1.5' : 'py-2.5';
     const surfaceClasses =
-      variant === 'divided'
-        ? `px-3 py-2.5 focus-visible:ring-inset ${
-            enabled
-              ? 'bg-white/[0.03] hover:bg-white/[0.05]'
-              : 'hover:bg-white/[0.02]'
+      variant === 'embedded'
+        ? `${compact ? 'p-2' : 'p-3'} hover:bg-white/[0.03] focus-visible:ring-inset`
+        : variant === 'divided'
+          ? `px-3 ${padY} focus-visible:ring-inset ${enabled ? 'bg-white/[0.03] hover:bg-white/[0.05]' : 'hover:bg-white/[0.02]'
           }`
-        : `px-3 py-2.5 rounded-xl border ${
-            enabled
-              ? 'bg-white/[0.05] border-white/20 hover:border-white/30'
-              : 'bg-[#121317] border-white/[0.06] hover:border-white/15'
+          : `px-3 ${padY} rounded-xl border ${enabled
+            ? 'bg-white/[0.05] border-white/20 hover:border-white/30'
+            : 'bg-[#121317] border-white/[0.06] hover:border-white/15'
           }`;
 
     return (
@@ -61,26 +65,37 @@ export const TunToggleRow: React.FC<TunToggleRowProps> = React.memo(
         type="button"
         role="switch"
         aria-checked={enabled}
-        onClick={handleToggle}
-        className={`contain-row w-full text-left flex items-center justify-between gap-3 cursor-pointer group focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40 transition-colors duration-150 ${surfaceClasses}`}
+        disabled={disabled}
+        onClick={onToggle}
+        className={`contain-row w-full text-left flex items-center justify-between gap-3 cursor-pointer disabled:opacity-50 group focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40 transition-colors duration-150 ${surfaceClasses}`}
       >
         <div className="min-w-0 space-y-0.5">
-          <span
-            className={`block text-[11px] font-semibold transition-colors duration-150 ${
-              enabled ? 'text-white' : 'text-zinc-200 group-hover:text-white'
-            }`}
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`text-[11px] font-semibold truncate transition-colors duration-150 ${enabled ? 'text-white' : 'text-zinc-200 group-hover:text-white'
+                }`}
+            >
+              {title}
+            </span>
+            {badge && (
+              <span className="text-[9px] font-mono px-1.5 py-[1px] rounded bg-white/10 text-zinc-200 border border-white/10 shrink-0 whitespace-nowrap">
+                {badge}
+              </span>
+            )}
+          </div>
+          <div
+            className={`${variant === 'divided' ? 'text-[9.5px]' : 'text-[10px]'
+              } text-zinc-400 leading-snug`}
           >
-            {item.title}
-          </span>
-          <p className="text-[9.5px] text-zinc-400 leading-snug">{item.desc}</p>
+            {description}
+          </div>
         </div>
-
         <MonochromeSwitchVisual enabled={enabled} />
       </button>
     );
   }
 );
-TunToggleRow.displayName = 'TunToggleRow';
+SwitchRow.displayName = 'SwitchRow';
 
 interface RovingKeyOptions {
   e: React.KeyboardEvent<HTMLButtonElement>;
@@ -149,16 +164,14 @@ export function SegmentedControl<T extends string | number>({
 
   return (
     <div
-      className={`p-1 rounded-xl border border-white/[0.07] ${
-        darkSurface ? 'bg-[#0b0c10]' : 'bg-black/40'
-      }`}
+      className={`p-1 rounded-xl border border-white/[0.07] ${darkSurface ? 'bg-[#0b0c10]' : 'bg-black/40'
+        }`}
     >
       <div role="radiogroup" aria-label={ariaLabel} className={`relative grid ${colClass}`}>
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-y-0 left-0 rounded-lg bg-white shadow-[0_2px_10px_rgba(255,255,255,0.14)] will-change-transform transition-[transform,opacity] duration-200 ${
-            activeIndex >= 0 ? 'opacity-100' : 'opacity-0'
-          }`}
+          className={`pointer-events-none absolute inset-y-0 left-0 rounded-lg bg-white shadow-[0_2px_10px_rgba(255,255,255,0.14)] will-change-transform transition-[transform,opacity] duration-200 ${activeIndex >= 0 ? 'opacity-100' : 'opacity-0'
+            }`}
           style={{
             width: widthPct,
             transitionTimingFunction: 'cubic-bezier(0.22, 1.25, 0.36, 1)',
@@ -186,16 +199,14 @@ export function SegmentedControl<T extends string | number>({
                   onSelectIndex: (nextIdx) => onChange(options[nextIdx].value),
                 })
               }
-              className={`relative z-10 rounded-lg flex items-center justify-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40 transition-colors duration-150 ${
-                compact ? 'py-1 px-1.5 text-[10px]' : 'py-1.5 px-2 text-[10.5px]'
-              } font-semibold ${selected ? 'text-black' : 'text-zinc-400 hover:text-white'}`}
+              className={`relative z-10 rounded-lg flex items-center justify-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40 transition-colors duration-150 ${compact ? 'py-1 px-1.5 text-[10px]' : 'py-1.5 px-2 text-[10.5px]'
+                } font-semibold ${selected ? 'text-black' : 'text-zinc-400 hover:text-white'}`}
             >
               <span className={opt.sublabel ? '' : 'font-mono tabular-nums'}>{opt.label}</span>
               {opt.sublabel && (
                 <span
-                  className={`text-[8.5px] font-mono ${
-                    selected ? 'text-black/65' : 'text-zinc-500'
-                  }`}
+                  className={`text-[8.5px] font-mono ${selected ? 'text-black/65' : 'text-zinc-500'
+                    }`}
                 >
                   {opt.sublabel}
                 </span>
@@ -228,8 +239,7 @@ interface PrecisionTrackControlProps {
 
 /**
  * Calibrated precision slider with tick markers, snap preset chips,
- * and an inline spinner-free numeric input. Commits only on release/Enter/blur
- * so WinTUN never reloads mid-drag.
+ * and an inline spinner-free numeric input.
  */
 export const PrecisionTrackControl: React.FC<PrecisionTrackControlProps> = React.memo(
   ({
@@ -292,8 +302,8 @@ export const PrecisionTrackControl: React.FC<PrecisionTrackControlProps> = React
       <div
         className={
           embedded
-            ? 'space-y-1.5'
-            : 'px-2.5 py-2 rounded-xl bg-[#121317] border border-white/[0.06] space-y-1.5'
+            ? 'space-y-1'
+            : 'px-2.5 py-1.5 rounded-xl bg-[#121317] border border-white/[0.06] space-y-1'
         }
       >
         <div className="flex items-center justify-between gap-2">
@@ -316,8 +326,7 @@ export const PrecisionTrackControl: React.FC<PrecisionTrackControlProps> = React
           </div>
         </div>
 
-        {/* Full-Width Edge-to-Edge Calibrated Slider */}
-        <div className="relative flex items-center py-1">
+        <div className="relative flex items-center py-0.5">
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-1.5 h-1">
             {presets.map((p) => {
               const notchPct = ((p.value - min) / (max - min)) * 100;
@@ -368,7 +377,6 @@ export const PrecisionTrackControl: React.FC<PrecisionTrackControlProps> = React
           />
         </div>
 
-        {/* Snap Preset Chips */}
         <div className="flex items-center gap-1.5">
           {presets.map((p) => {
             const active = draftValue === p.value;
@@ -377,11 +385,10 @@ export const PrecisionTrackControl: React.FC<PrecisionTrackControlProps> = React
                 key={p.value}
                 type="button"
                 onClick={() => commitSlider(p.value)}
-                className={`flex-1 py-1 px-1.5 rounded-lg text-[10px] font-semibold border cursor-pointer flex items-center justify-center gap-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40 transition-colors duration-150 ${
-                  active
+                className={`flex-1 py-1 px-1.5 rounded-lg text-[10px] font-semibold border cursor-pointer flex items-center justify-center gap-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40 transition-colors duration-150 ${active
                     ? 'bg-white text-black border-white shadow-sm'
                     : 'bg-black/40 border-white/[0.08] text-zinc-400 hover:text-white hover:border-white/20'
-                }`}
+                  }`}
               >
                 <span className="font-mono tabular-nums">{p.label}</span>
                 {p.hint && (
@@ -398,3 +405,4 @@ export const PrecisionTrackControl: React.FC<PrecisionTrackControlProps> = React
   }
 );
 PrecisionTrackControl.displayName = 'PrecisionTrackControl';
+

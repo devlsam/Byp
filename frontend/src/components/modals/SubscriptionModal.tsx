@@ -1,38 +1,47 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { X, Trash2 } from '../../icons';
 import type { Subscription } from '../../../bindings/changeme/internal/storage/models';
 
 interface SubscriptionModalProps {
-  show: boolean;
   onClose: () => void;
   subscriptions: Subscription[];
-  subName: string;
-  setSubName: (val: string) => void;
-  subUrl: string;
-  setSubUrl: (val: string) => void;
-  subLoading: boolean;
-  subError: string;
-  onAddSubscription: (e: React.FormEvent) => void;
+  onAddSubscription: (name: string, url: string, secretKey?: string) => Promise<void>;
   onDeleteSubscription: (s: Subscription) => void;
 }
 
 /**
- * Modal to view, add, sync, and delete subscriptions.
+ * Modal to view, add (including optional Age decryption key), sync, and delete subscriptions.
  */
 export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
-  show,
   onClose,
   subscriptions,
-  subName,
-  setSubName,
-  subUrl,
-  setSubUrl,
-  subLoading,
-  subError,
   onAddSubscription,
   onDeleteSubscription,
 }) => {
-  if (!show) return null;
+  const [subName, setSubName] = useState<string>('');
+  const [subUrl, setSubUrl] = useState<string>('');
+  const [secretKey, setSecretKey] = useState<string>('');
+  const [showKeyField, setShowKeyField] = useState<boolean>(false);
+  const [subLoading, setSubLoading] = useState<boolean>(false);
+  const [subError, setSubError] = useState<string>('');
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!subUrl.trim() || subLoading) return;
+    setSubLoading(true);
+    setSubError('');
+    try {
+      await onAddSubscription(subName, subUrl, secretKey.trim());
+      setSubName('');
+      setSubUrl('');
+      setSecretKey('');
+      onClose();
+    } catch (err: any) {
+      setSubError(err?.message || 'Failed to update subscription');
+    } finally {
+      setSubLoading(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
@@ -46,7 +55,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto no-scrollbar py-3 space-y-3">
+        <div className="flex-1 overflow-y-auto py-3 space-y-3">
           {/* Existing Subscriptions */}
           {subscriptions.length > 0 && (
             <div className="space-y-1.5">
@@ -78,7 +87,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
           )}
 
           {/* Add New Subscription Form */}
-          <form onSubmit={onAddSubscription} className="space-y-2.5 pt-1 border-t border-white/10">
+          <form onSubmit={handleSubmit} className="space-y-2.5 pt-1 border-t border-white/10">
             <span className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider block">
               Add New Subscription
             </span>
@@ -103,6 +112,26 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 className="w-full px-3 py-1.5 bg-[#121317] border border-white/10 rounded-xl text-xs text-white font-mono font-normal focus:outline-none focus:border-white/40"
               />
             </div>
+
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowKeyField((v) => !v)}
+                className="text-[10px] text-zinc-400 hover:text-white underline"
+              >
+                {showKeyField ? 'Hide' : 'Encrypted subscription? Add Age Secret Key'}
+              </button>
+              {showKeyField && (
+                <input
+                  type="text"
+                  placeholder="AGE-SECRET-KEY-1..."
+                  value={secretKey}
+                  onChange={(e) => setSecretKey(e.target.value)}
+                  className="mt-1.5 w-full px-3 py-1.5 bg-[#121317] border border-white/10 rounded-xl text-xs text-white font-mono font-normal focus:outline-none focus:border-white/40"
+                />
+              )}
+            </div>
+
             {subError && <div className="text-[10px] font-medium text-rose-400">{subError}</div>}
             <div className="flex justify-end space-x-2 pt-2">
               <button
