@@ -9,6 +9,8 @@ interface LiveTrafficStatsProps {
   isActive?: boolean;
   mode?: string;
   connected?: boolean;
+  variant?: 'cards' | 'bar';
+  modeSlot?: React.ReactNode;
 }
 
 function areTrafficEqual(a: TrafficStats, b: TrafficStats): boolean {
@@ -32,7 +34,7 @@ const ZERO_TRAFFIC: TrafficStats = {
  * Subscribes to Xray traffic stats or Zeltun TUN stats (in Upstream mode) while visible.
  */
 export const LiveTrafficStats: React.FC<LiveTrafficStatsProps> = React.memo(
-  ({ isActive = true, mode = 'tun', connected = false }) => {
+  ({ isActive = true, mode = 'tun', connected = false, variant = 'cards', modeSlot }) => {
     const [traffic, setTraffic] = useState<TrafficStats>(ZERO_TRAFFIC);
     const prevTunRef = useRef<{ proxy: number; direct: number; ts: number } | null>(null);
     const isUpstream = mode === 'upstream';
@@ -93,8 +95,53 @@ export const LiveTrafficStats: React.FC<LiveTrafficStatsProps> = React.memo(
     const firstLabel = isUpstream ? 'Proxied (TUN)' : 'Download';
     const secondLabel = isUpstream ? 'Direct Bypass' : 'Upload';
 
+    if (variant === 'bar') {
+      const barFirstLabel = isUpstream ? 'PROXIED' : 'DOWNLOAD';
+      const barSecondLabel = isUpstream ? 'DIRECT' : 'UPLOAD';
+
+      return (
+        <div className="w-full max-w-[560px] mx-auto modern-surface rounded-2xl border border-white/10 grid grid-cols-3 divide-x divide-white/[0.08] overflow-hidden shrink-0">
+          <div className="px-4 py-2.5 flex flex-col justify-center min-w-0">
+            <div className="flex items-center gap-1.5 text-zinc-400">
+              <ArrowDown className="w-3 h-3 text-zinc-300 shrink-0" />
+              <span className="text-[9.5px] font-semibold uppercase tracking-wider truncate">
+                {barFirstLabel}
+              </span>
+            </div>
+            <div className="mt-1 flex items-baseline gap-1.5 min-w-0">
+              <span className="text-[13px] font-bold font-mono text-white tracking-tight truncate">
+                {formatSpeed(traffic.downloadSpeed)}
+              </span>
+              <span className="text-[10px] font-mono text-zinc-400 truncate">
+                {formatBytes(traffic.totalDownload)}
+              </span>
+            </div>
+          </div>
+
+          <div className="px-4 py-2.5 flex flex-col justify-center min-w-0">
+            <div className="flex items-center gap-1.5 text-zinc-400">
+              <ArrowUp className="w-3 h-3 text-zinc-300 shrink-0" />
+              <span className="text-[9.5px] font-semibold uppercase tracking-wider truncate">
+                {barSecondLabel}
+              </span>
+            </div>
+            <div className="mt-1 flex items-baseline gap-1.5 min-w-0">
+              <span className="text-[13px] font-bold font-mono text-white tracking-tight truncate">
+                {formatSpeed(traffic.uploadSpeed)}
+              </span>
+              <span className="text-[10px] font-mono text-zinc-400 truncate">
+                {formatBytes(traffic.totalUpload)}
+              </span>
+            </div>
+          </div>
+
+          {modeSlot ?? <div className="px-4 py-2.5" />}
+        </div>
+      );
+    }
+
     return (
-      <div className="space-y-2 pt-1">
+      <div className="space-y-2 pt-1 md:pt-0">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 block px-1">
           {isUpstream ? 'TUN Split Throughput' : 'Data Usage & Speed'}
         </span>

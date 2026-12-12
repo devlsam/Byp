@@ -21,12 +21,13 @@ import (
 )
 
 var (
-	activeRouterMu sync.RWMutex
+	activeRouterMu sync.Mutex
 	activeRouter   *SplitRouterProxy
+	selfPID        = uint32(os.Getpid())
 )
 
 func init() {
-	// Register the custom "split-router" protocol in tun2socks
+	// Register the custom "split-router" protocol in tun2socks.
 	proxy.RegisterProtocol("split-router", func(u *url.URL) (proxy.Proxy, error) {
 		socksAddr := u.Host
 		s5, err := socks5.New(socksAddr, "", "")
@@ -41,39 +42,38 @@ func init() {
 			activeRouter = &SplitRouterProxy{
 				socks5Proxy: s5,
 				mode:        "all",
-				apps:        []string{},
 			}
 		} else {
-			activeRouter.socks5Proxy = s5
+			activeRouter.setSocks5Proxy(s5)
 		}
 		return activeRouter, nil
 	})
 }
 
-// SplitRouterProxy implements tun2socks proxy.Proxy with Per-App Split Tunneling
+// SplitRouterProxy implements tun2socks proxy.Proxy with Per-App Split Tunneling.
 type SplitRouterProxy struct {
 	mu              sync.RWMutex
 	socks5Proxy     proxy.Proxy
-	mode            string // "all", "whitelist", "blacklist"
-	apps            []string
+	mode            string              // "all", "whitelist", "blacklist"
 	normalizedApps  map[string]struct{} // Pre-compiled O(1) lookup map
 	physicalLanIP   net.IP
 	physicalIfIndex int
 	netOrderIfIndex int
 }
 
-// UpdateConfig dynamically updates split tunneling rules and physical adapter binding
+func (r *SplitRouterProxy) setSocks5Proxy(p proxy.Proxy) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.socks5Proxy = p
+}
+
+// UpdateConfig dynamically updates split tunneling rules and physical adapter binding.
 func (r *SplitRouterProxy) UpdateConfig(mode string, apps []string, lanIP net.IP, ifIndex int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if mode == "" {
-		mode = "all"
-	}
-	r.mode = strings.ToLower(mode)
-	r.apps = apps
+	r.mode = normalizeSplitMode(mode)
 
-	// Pre-compile O(1) normalized lookup map for instant zero-allocation matching
 	norm := make(map[string]struct{}, len(apps)*2)
 	for _, app := range apps {
 		appTrimmed := strings.ToLower(strings.TrimSpace(app))
@@ -85,31 +85,25 @@ func (r *SplitRouterProxy) UpdateConfig(mode string, apps []string, lanIP net.IP
 	}
 	r.normalizedApps = norm
 
-	if lanIP != nil {
-		r.physicalLanIP = lanIP
-	}
+	r.physicalLanIP = lanIP
 	if ifIndex > 0 {
 		r.physicalIfIndex = ifIndex
 		r.netOrderIfIndex = int(bits.ReverseBytes32(uint32(ifIndex)))
+	} else {
+		r.physicalIfIndex = 0
+		r.netOrderIfIndex = 0
 	}
 }
 
-// SetGlobalSplitConfig sets config on the active router if running
+// SetGlobalSplitConfig sets config on the active router if running.
 func SetGlobalSplitConfig(mode string, apps []string, lanIP net.IP, ifIndex int) {
 	activeRouterMu.Lock()
 	defer activeRouterMu.Unlock()
 
 	if activeRouter == nil {
-		activeRouter = &SplitRouterProxy{
-			mode:            strings.ToLower(mode),
-			apps:            apps,
-			physicalLanIP:   lanIP,
-			physicalIfIndex: ifIndex,
-		}
-		activeRouter.UpdateConfig(mode, apps, lanIP, ifIndex)
-	} else {
-		activeRouter.UpdateConfig(mode, apps, lanIP, ifIndex)
+		activeRouter = &SplitRouterProxy{}
 	}
+	activeRouter.UpdateConfig(mode, apps, lanIP, ifIndex)
 }
 
 type RouteAction int
@@ -120,18 +114,11 @@ const (
 	ActionProxy
 )
 
-var selfPID = uint32(os.Getpid())
-
 func (r *SplitRouterProxy) routeDecision(metadata *M.Metadata) RouteAction {
 	r.mu.RLock()
 	mode := r.mode
 	norm := r.normalizedApps
 	r.mu.RUnlock()
-
-	// Fast-path DNS Rule (Port 53): In Whitelist mode, immediately proxy non-core DNS queries
-	if metadata.DstPort == 53 && mode == "whitelist" {
-		return ActionProxy
-	}
 
 	network := "tcp"
 	if metadata.Network == M.UDP {
@@ -140,7 +127,7 @@ func (r *SplitRouterProxy) routeDecision(metadata *M.Metadata) RouteAction {
 
 	exeName, exePath, pid := ResolveProcessByPort(network, metadata.SrcPort)
 
-	// Anti-loopback: drop self and engine traffic
+	// Anti-loopback: always drop self and core-engine traffic before any fast-path rules.
 	if pid == selfPID {
 		return ActionDrop
 	}
@@ -149,27 +136,31 @@ func (r *SplitRouterProxy) routeDecision(metadata *M.Metadata) RouteAction {
 		return ActionDrop
 	}
 
-	if mode == "" || mode == "all" || mode == "global" {
+	// Fast-path DNS Rule (Port 53): in Whitelist mode, proxy external app DNS queries.
+	if metadata.DstPort == 53 && mode == "whitelist" {
+		return ActionProxy
+	}
+
+	if mode == "" || mode == "all" {
 		return ActionProxy
 	}
 
 	matched := matchAppFast(exeName, exePath, norm)
 
-	if mode == "whitelist" {
+	switch mode {
+	case "whitelist":
 		if matched {
 			return ActionProxy
 		}
 		return ActionDirect
-	}
-
-	if mode == "blacklist" {
+	case "blacklist":
 		if matched {
 			return ActionDirect
 		}
 		return ActionProxy
+	default:
+		return ActionProxy
 	}
-
-	return ActionProxy
 }
 
 func matchAppFast(exeName, exePath string, norm map[string]struct{}) bool {
@@ -189,12 +180,10 @@ func matchAppFast(exeName, exePath string, norm map[string]struct{}) bool {
 	return false
 }
 
-// DialContext handles TCP connections entering the TUN interface
+// DialContext handles TCP connections entering the TUN interface.
 func (r *SplitRouterProxy) DialContext(ctx context.Context, metadata *M.Metadata) (net.Conn, error) {
-	action := r.routeDecision(metadata)
-	switch action {
+	switch r.routeDecision(metadata) {
 	case ActionDrop:
-		// Drop self-traffic and engine traffic to terminate any routing loop immediately
 		return nil, net.ErrClosed
 	case ActionProxy:
 		r.mu.RLock()
@@ -211,6 +200,22 @@ func (r *SplitRouterProxy) DialContext(ctx context.Context, metadata *M.Metadata
 	}
 }
 
+func directSocketControl(ifIndex, netOrderVal int) func(network, address string, c syscall.RawConn) error {
+	return func(network, address string, c syscall.RawConn) error {
+		return c.Control(func(fd uintptr) {
+			handle := windows.Handle(fd)
+			const ipUnicastIf = 31
+			const ipv6UnicastIf = 31
+			_ = windows.SetsockoptInt(handle, windows.IPPROTO_IP, ipUnicastIf, netOrderVal)
+			_ = windows.SetsockoptInt(handle, windows.IPPROTO_IPV6, ipv6UnicastIf, ifIndex)
+
+			const sockBufSize = 256 * 1024
+			_ = windows.SetsockoptInt(handle, windows.SOL_SOCKET, windows.SO_RCVBUF, sockBufSize)
+			_ = windows.SetsockoptInt(handle, windows.SOL_SOCKET, windows.SO_SNDBUF, sockBufSize)
+		})
+	}
+}
+
 func (r *SplitRouterProxy) dialDirectTCP(ctx context.Context, metadata *M.Metadata) (net.Conn, error) {
 	r.mu.RLock()
 	lanIP := r.physicalLanIP
@@ -223,34 +228,21 @@ func (r *SplitRouterProxy) dialDirectTCP(ctx context.Context, metadata *M.Metada
 		KeepAlive: 30 * time.Second,
 	}
 
-	if lanIP != nil && !lanIP.IsUnspecified() {
+	isIPv6Dest := metadata.DstIP.IsValid() && metadata.DstIP.Is6()
+	if !isIPv6Dest && lanIP != nil && !lanIP.IsUnspecified() && lanIP.To4() != nil {
 		dialer.LocalAddr = &net.TCPAddr{IP: lanIP}
 	}
 
 	if ifIndex > 0 {
-		dialer.Control = func(network, address string, c syscall.RawConn) error {
-			return c.Control(func(fd uintptr) {
-				handle := windows.Handle(fd)
-				const IP_UNICAST_IF = 31
-				const IPV6_UNICAST_IF = 31
-				_ = windows.SetsockoptInt(handle, windows.IPPROTO_IP, IP_UNICAST_IF, netOrderVal)
-				_ = windows.SetsockoptInt(handle, windows.IPPROTO_IPV6, IPV6_UNICAST_IF, ifIndex)
-
-				// 256KB buffer sizes to minimize syscall overhead during high-speed direct throughput
-				const sockBufSize = 256 * 1024
-				_ = windows.SetsockoptInt(handle, windows.SOL_SOCKET, windows.SO_RCVBUF, sockBufSize)
-				_ = windows.SetsockoptInt(handle, windows.SOL_SOCKET, windows.SO_SNDBUF, sockBufSize)
-			})
-		}
+		dialer.Control = directSocketControl(ifIndex, netOrderVal)
 	}
 
 	return dialer.DialContext(ctx, "tcp", metadata.DestinationAddress())
 }
 
-// DialUDP handles UDP sessions entering the TUN interface
+// DialUDP handles UDP sessions entering the TUN interface.
 func (r *SplitRouterProxy) DialUDP(metadata *M.Metadata) (net.PacketConn, error) {
-	action := r.routeDecision(metadata)
-	switch action {
+	switch r.routeDecision(metadata) {
 	case ActionDrop:
 		return nil, net.ErrClosed
 	case ActionProxy:
@@ -262,41 +254,27 @@ func (r *SplitRouterProxy) DialUDP(metadata *M.Metadata) (net.PacketConn, error)
 		}
 		return nil, fmt.Errorf("socks5 proxy backend unavailable")
 	case ActionDirect:
-		return r.listenDirectUDP(metadata)
+		return r.listenDirectUDP()
 	default:
 		return nil, net.ErrClosed
 	}
 }
 
-func (r *SplitRouterProxy) listenDirectUDP(metadata *M.Metadata) (net.PacketConn, error) {
+func (r *SplitRouterProxy) listenDirectUDP() (net.PacketConn, error) {
 	r.mu.RLock()
 	lanIP := r.physicalLanIP
 	ifIndex := r.physicalIfIndex
 	netOrderVal := r.netOrderIfIndex
 	r.mu.RUnlock()
 
-	var bindAddr string
-	if lanIP != nil && !lanIP.IsUnspecified() {
+	bindAddr := "0.0.0.0:0"
+	if lanIP != nil && !lanIP.IsUnspecified() && lanIP.To4() != nil {
 		bindAddr = fmt.Sprintf("%s:0", lanIP.String())
-	} else {
-		bindAddr = "0.0.0.0:0"
 	}
 
 	lc := net.ListenConfig{}
 	if ifIndex > 0 {
-		lc.Control = func(network, address string, c syscall.RawConn) error {
-			return c.Control(func(fd uintptr) {
-				handle := windows.Handle(fd)
-				const IP_UNICAST_IF = 31
-				const IPV6_UNICAST_IF = 31
-				_ = windows.SetsockoptInt(handle, windows.IPPROTO_IP, IP_UNICAST_IF, netOrderVal)
-				_ = windows.SetsockoptInt(handle, windows.IPPROTO_IPV6, IPV6_UNICAST_IF, ifIndex)
-
-				const sockBufSize = 256 * 1024
-				_ = windows.SetsockoptInt(handle, windows.SOL_SOCKET, windows.SO_RCVBUF, sockBufSize)
-				_ = windows.SetsockoptInt(handle, windows.SOL_SOCKET, windows.SO_SNDBUF, sockBufSize)
-			})
-		}
+		lc.Control = directSocketControl(ifIndex, netOrderVal)
 	}
 
 	pc, err := lc.ListenPacket(context.Background(), "udp4", bindAddr)
@@ -316,12 +294,10 @@ func (pc *directPacketConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 		return pc.PacketConn.WriteTo(b, udpAddr)
 	}
 
-	// Check if addr implements AddrPort directly (e.g. net.UDPAddr or metadata wrapper)
 	if apHolder, ok := addr.(interface{ AddrPort() netip.AddrPort }); ok {
 		return pc.PacketConn.WriteTo(b, net.UDPAddrFromAddrPort(apHolder.AddrPort()))
 	}
 
-	// Zero-lookup parsing using netip instead of net.ResolveUDPAddr per packet
 	if ap, err := netip.ParseAddrPort(addr.String()); err == nil {
 		return pc.PacketConn.WriteTo(b, net.UDPAddrFromAddrPort(ap))
 	}

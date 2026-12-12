@@ -15,9 +15,29 @@ export interface AppState {
     "connected": boolean;
     "activeProfileId": string;
     "activeMode": string;
+    "activeTunBackend": string;
     "coreVersion": string;
     "settings": storage$0.Settings;
     "stats": core$0.TrafficStats;
+}
+
+/**
+ * ConnectionPingEvent represents the live latency of an active VPN/proxy connection.
+ */
+export interface ConnectionPingEvent {
+    "ping": number;
+    "host": string;
+}
+
+/**
+ * LogEntry represents a structured real-time developer log line.
+ */
+export interface LogEntry {
+    "id": number;
+    "timestamp": string;
+    "level": string;
+    "source": string;
+    "message": string;
 }
 
 /**
@@ -47,4 +67,5 @@ export interface VpnStatusEvent {
     "connected": boolean;
     "activeProfileId": string;
     "activeMode": string;
+    "activeTunBackend": string;
 }

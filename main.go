@@ -21,7 +21,7 @@ import (
 var assets embed.FS
 
 // AppVersion is the version of the application, dynamic via ldflags during release build
-var AppVersion = "1.1.0"
+var AppVersion = "2.0.0"
 
 //go:embed build/appicon.png
 var appIcon []byte
@@ -51,9 +51,13 @@ func main() {
 			ExitCode: 0,
 			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
 				if mainWindow != nil {
+					wasHidden := !mainWindow.IsVisible()
 					mainWindow.Show()
 					mainWindow.Restore()
 					mainWindow.Focus()
+					if wasHidden {
+						appService.onWindowRestoredFromTray("second_instance")
+					}
 				}
 			},
 		},
@@ -95,15 +99,19 @@ func main() {
 		log.Printf("Failed to initialize GitHub updater: %v", err)
 	}
 
+	initW, initH := compactWindowWidth, compactWindowHeight
+	if appService.GetWindowExpanded() {
+		initW, initH = expandedWindowWidth, expandedWindowHeight
+	}
 	mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
 		Title:            "BYP Client",
-		Width:            420,
-		Height:           660,
-		MinWidth:         420,
-		MinHeight:        660,
-		MaxWidth:         420,
-		MaxHeight:        660,
+		Width:            initW,
+		Height:           initH,
+		MinWidth:         initW,
+		MinHeight:        initH,
+		MaxWidth:         initW,
+		MaxHeight:        initH,
 		Frameless:        true,
 		DisableResize:    true,
 		BackgroundColour: application.NewRGB(15, 17, 21),
@@ -118,18 +126,22 @@ func main() {
 
 	// Reclaim memory pages once asynchronously when window is hidden to tray
 	mainWindow.OnWindowEvent(events.Common.WindowHide, func(e *application.WindowEvent) {
+		appService.onWindowHidden()
 		go sysutil.TrimProcessMemory()
 	})
 
 	// Setup System Tray
 	systemTray := app.SystemTray.New()
-	systemTray.SetIcon(appIcon)
-	systemTray.SetTooltip("BYP Client")
+	appService.attachSystemTray(systemTray, appIcon)
 
 	trayMenu := app.NewMenu()
 	trayMenu.Add("Show BYP Client").OnClick(func(ctx *application.Context) {
+		wasHidden := !mainWindow.IsVisible()
 		mainWindow.Show()
 		mainWindow.Focus()
+		if wasHidden {
+			appService.onWindowRestoredFromTray("tray")
+		}
 	})
 	trayMenu.Add("Performance Mode").OnClick(func(ctx *application.Context) {
 		mainWindow.Hide()
@@ -148,6 +160,7 @@ func main() {
 	trayMenu.AddSeparator()
 	trayMenu.Add("Quit").OnClick(func(ctx *application.Context) {
 		_ = appService.Disconnect()
+		_ = appService.tunMgr.SleepGhostLaneDriverOnExit()
 		app.Quit()
 	})
 
@@ -160,12 +173,17 @@ func main() {
 		} else {
 			mainWindow.Show()
 			mainWindow.Focus()
+			appService.onWindowRestoredFromTray("tray")
 		}
 	})
 
 	systemTray.OnDoubleClick(func() {
+		wasHidden := !mainWindow.IsVisible()
 		mainWindow.Show()
 		mainWindow.Focus()
+		if wasHidden {
+			appService.onWindowRestoredFromTray("tray")
+		}
 	})
 
 	err = app.Run()

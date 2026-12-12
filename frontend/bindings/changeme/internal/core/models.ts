@@ -6,7 +6,7 @@
  */
 export interface CustomOutboundParams {
     /**
-     * vless, vmess, trojan, shadowsocks
+     * vless, vmess, trojan, shadowsocks, hysteria, wireguard, socks, http, masque, freedom
      */
     "protocol": string;
 
@@ -26,9 +26,15 @@ export interface CustomOutboundParams {
     "port": number;
 
     /**
-     * Password for trojan or shadowsocks
+     * Auth & Protocol-specific settings
+     * Password for trojan, shadowsocks, socks, http, or hysteria2 auth
      */
     "password": string;
+
+    /**
+     * Username for socks or http
+     */
+    "username": string;
 
     /**
      * User UUID for vless or vmess
@@ -36,21 +42,110 @@ export interface CustomOutboundParams {
     "uuid": string;
 
     /**
-     * Encryption method for shadowsocks
+     * Cipher for shadowsocks or vmess security
      */
     "method": string;
 
     /**
-     * Flow control (e.g. xtls-rprx-vision)
+     * VLESS encryption ("none" or X25519/MLKEM768 string)
+     */
+    "encryption": string;
+
+    /**
+     * Flow control (e.g. xtls-rprx-vision, xtls-rprx-vision-udp443)
      */
     "flow": string;
 
     /**
-     * tcp, ws, grpc
+     * Shadowsocks UDP over TCP
+     */
+    "uot": boolean;
+
+    /**
+     * WireGuard
+     */
+    "wgSecretKey": string;
+    "wgPublicKey": string;
+    "wgPreSharedKey": string;
+
+    /**
+     * Comma-separated CIDR addresses
+     */
+    "wgAddress": string;
+    "wgMtu": number;
+
+    /**
+     * Comma-separated bytes e.g. "0,0,0"
+     */
+    "wgReserved": string;
+    "wgKeepAlive": number;
+
+    /**
+     * Hysteria2
+     */
+    "hy2ObfsPassword": string;
+    "hy2Ports": string;
+    "hy2HopInterval": number;
+    "hy2UpMbps": string;
+    "hy2DownMbps": string;
+
+    /**
+     * MASQUE
+     * Comma-separated DNS IPs
+     */
+    "masqueRemoteDns": string;
+
+    /**
+     * Transport
+     * raw, tcp, xhttp, splithttp, httpupgrade, ws, grpc, kcp, hysteria, masque
      */
     "network": string;
 
     /**
+     * none, http (for raw/tcp)
+     */
+    "headerType": string;
+
+    /**
+     * Path or gRPC serviceName
+     */
+    "path": string;
+
+    /**
+     * Host header
+     */
+    "hostHeader": string;
+
+    /**
+     * gRPC service name (optional alias for Path)
+     */
+    "serviceName": string;
+
+    /**
+     * gRPC authority
+     */
+    "grpcAuthority": string;
+
+    /**
+     * gRPC multiMode
+     */
+    "grpcMultiMode": boolean;
+
+    /**
+     * auto, packet-up, stream-up, stream-one
+     */
+    "xhttpMode": string;
+
+    /**
+     * Extra SplitHTTP/XHTTP JSON object
+     */
+    "xhttpExtraJson": string;
+    "kcpMtu": number;
+    "kcpTti": number;
+    "wsHeartbeat": number;
+
+    /**
+     * Security
      * none, tls, reality
      */
     "security": string;
@@ -61,19 +156,29 @@ export interface CustomOutboundParams {
     "serverName": string;
 
     /**
-     * WebSocket path or gRPC service name
+     * Comma-separated ALPN values (e.g. h2,http/1.1)
      */
-    "path": string;
+    "alpn": string;
 
     /**
-     * WebSocket Host header
-     */
-    "hostHeader": string;
-
-    /**
-     * uTLS client fingerprint (chrome, etc.)
+     * uTLS client fingerprint
      */
     "fingerprint": string;
+
+    /**
+     * TLS ECH config list
+     */
+    "echConfigList": string;
+
+    /**
+     * TLS certificate pinning SHA256
+     */
+    "pinnedPeerCertSha256": string;
+
+    /**
+     * TLS verify peer cert by name
+     */
+    "verifyPeerCertByName": string;
 
     /**
      * REALITY public key
@@ -89,6 +194,24 @@ export interface CustomOutboundParams {
      * REALITY spiderX path
      */
     "spiderX": string;
+
+    /**
+     * REALITY post-quantum ML-DSA-65 verify key
+     */
+    "mldsa65Verify": string;
+
+    /**
+     * Anti-Censorship, Mux & Sockopt
+     */
+    "muxEnabled": boolean;
+    "muxConcurrency": number;
+    "muxXudpConcurrency": number;
+    "tcpFastOpen": boolean;
+    "tcpKeepAliveInterval": number;
+    "tcpCongestion": string;
+    "domainStrategy": string;
+    "dialerProxy": string;
+    "finalMaskJson": string;
 }
 
 /**
@@ -114,4 +237,16 @@ export interface TrafficStats {
      * Total session bytes downloaded
      */
     "totalDownload": number;
+}
+
+/**
+ * ValidationResult reports the outcome of validating an Xray outbound or full configuration JSON.
+ */
+export interface ValidationResult {
+    "valid": boolean;
+    "error"?: string;
+    "protocol"?: string;
+    "network"?: string;
+    "security"?: string;
+    "summary"?: string;
 }

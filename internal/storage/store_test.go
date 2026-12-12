@@ -1,6 +1,9 @@
 package storage
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 func TestApplyTunSettingsDefaultsMigrationAndPreservation(t *testing.T) {
 	// 1. Existing v1 TUN user config migrates to v2 balanced defaults without losing user preferences.
@@ -63,6 +66,15 @@ func TestApplyTunSettingsDefaultsMigrationAndPreservation(t *testing.T) {
 	if fresh.ZeltunSniSniff || fresh.ZeltunMssClamp || fresh.PrimaryDNS != "9.9.9.9" {
 		t.Fatalf("unexpected fresh flags or DNS overwrite: %+v", fresh)
 	}
+	if fresh.GhostLanePluginEnabled {
+		t.Fatalf("expected GhostLanePluginEnabled to default to false on legacy/fresh config")
+	}
+	if v1.GhostLanePluginEnabled {
+		t.Fatalf("expected GhostLanePluginEnabled to stay false across v1->v2 migration")
+	}
+	if fresh.AnalyticsEnabled || v1.AnalyticsEnabled {
+		t.Fatalf("expected AnalyticsEnabled opt-in to default to false on fresh and migrated configs")
+	}
 }
 
 func TestApplyUpdateSettingsDefaultsMigrationAndPreservation(t *testing.T) {
@@ -124,3 +136,156 @@ func TestEnsureUniqueProfileIDs(t *testing.T) {
 	}
 }
 
+func TestDecodeProfileNameAndReorderAndFavorite(t *testing.T) {
+	encoded := "%F0%9F%87%A9%F0%9F%87%AADE-%F0%9F%93%B6%D8%A7%D9%85%D8%B1%DB%8C%DA%A9%D8%A7+1"
+	got := decodeProfileName(encoded)
+	if got != "🇩🇪DE-📶امریکا+1" {
+		t.Fatalf("unexpected decoded name: %q", got)
+	}
+	doubleEncoded := "%25F0%259F%2587%25A9%25F0%259F%2587%25AA"
+	if got2 := decodeProfileName(doubleEncoded); got2 != "🇩🇪" {
+		t.Fatalf("unexpected double-decoded name: %q", got2)
+	}
+
+	s := &Store{
+		filePath: filepath.Join(t.TempDir(), "config.json"),
+		data: StoreData{
+			Profiles: []Profile{
+				{ID: "p1", Name: encoded},
+				{ID: "p2", Name: "Second"},
+				{ID: "p3", Name: "Third"},
+			},
+		},
+	}
+
+	if !repairProfileNames(s.data.Profiles) || s.data.Profiles[0].Name != "🇩🇪DE-📶امریکا+1" {
+		t.Fatalf("expected repairProfileNames to decode stored profile name, got %q", s.data.Profiles[0].Name)
+	}
+
+	fav, err := s.ToggleProfileFavorite("p2")
+	if err != nil || !fav || !s.data.Profiles[1].Favorite {
+		t.Fatalf("expected ToggleProfileFavorite to set true, got fav=%v err=%v", fav, err)
+	}
+	fav2, err := s.ToggleProfileFavorite("p2")
+	if err != nil || fav2 || s.data.Profiles[1].Favorite {
+		t.Fatalf("expected second ToggleProfileFavorite to clear favorite, got fav=%v err=%v", fav2, err)
+	}
+
+	// Partial reorder moves p3 and p1 while preserving p2 cleanly
+	if err := s.ReorderProfiles([]string{"p3", "p1", "nonexistent"}); err != nil {
+		t.Fatalf("ReorderProfiles failed: %v", err)
+	}
+	order := []string{s.data.Profiles[0].ID, s.data.Profiles[1].ID, s.data.Profiles[2].ID}
+	if order[0] != "p3" || order[1] != "p1" || order[2] != "p2" {
+		t.Fatalf("expected order [p3 p1 p2], got %v", order)
+	}
+}
+
+func TestSplitGhostLaneAppsCloneAndRoundTrip(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	store := &Store{
+		filePath: cfgPath,
+		data: StoreData{
+			Profiles:      []Profile{},
+			Subscriptions: []Subscription{},
+			Settings:      defaultSettings(),
+		},
+	}
+
+	st := store.GetSettings()
+	st.SplitTunnelMode = "blacklist"
+	st.SplitTunnelApps = []string{"Discord.exe", `C:\Games\game.exe`}
+	st.SplitDriverApps = []string{"Discord.exe"}
+	st.SplitGhostLaneApps = []string{`C:\Games\game.exe`}
+	st.SplitSystemGateway = "vpn"
+	st.SplitAppRoutes = `{"Discord.exe":"direct","C:\\Games\\game.exe":"ghost_lane"}`
+
+	if err := store.UpdateSettings(st); err != nil {
+		t.Fatalf("UpdateSettings failed: %v", err)
+	}
+	if err := store.Save(); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+
+	// Mutating original slice must not alias stored slice.
+	st.SplitGhostLaneApps[0] = "mutated.exe"
+	got := store.GetSettings()
+	if len(got.SplitGhostLaneApps) != 1 || got.SplitGhostLaneApps[0] != `C:\Games\game.exe` {
+		t.Fatalf("expected isolated SplitGhostLaneApps slice, got %v", got.SplitGhostLaneApps)
+	}
+
+	// Reload from disk to confirm persistence.
+	reloaded := &Store{
+		filePath: cfgPath,
+		data: StoreData{
+			Profiles:      []Profile{},
+			Subscriptions: []Subscription{},
+			Settings:      defaultSettings(),
+		},
+	}
+	if err := reloaded.load(); err != nil {
+		t.Fatalf("reload load failed: %v", err)
+	}
+	got2 := reloaded.GetSettings()
+	if len(got2.SplitGhostLaneApps) != 1 || got2.SplitGhostLaneApps[0] != `C:\Games\game.exe` {
+		t.Fatalf("expected persisted SplitGhostLaneApps after reload, got %v", got2.SplitGhostLaneApps)
+	}
+}
+
+func TestWindowExpandedDefaultAndPersistence(t *testing.T) {
+	// Legacy settings without WindowExpandedConfigured migrate once to default Landscape (true).
+	legacy := Settings{}
+	applyWindowSettingsDefaults(&legacy)
+	if !legacy.WindowExpandedConfigured || !legacy.WindowExpanded {
+		t.Fatalf("expected legacy window mode to default to expanded=true, got %+v", legacy)
+	}
+
+	// Explicit user switch to Compact/Mini (false) is preserved across normalization and reload.
+	compact := Settings{
+		WindowExpandedConfigured: true,
+		WindowExpanded:           false,
+	}
+	applyWindowSettingsDefaults(&compact)
+	if !compact.WindowExpandedConfigured || compact.WindowExpanded {
+		t.Fatalf("expected explicit compact mode (WindowExpanded=false) preserved, got %+v", compact)
+	}
+
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	store := &Store{
+		filePath: cfgPath,
+		data: StoreData{
+			Profiles:      []Profile{},
+			Subscriptions: []Subscription{},
+			Settings:      defaultSettings(),
+		},
+	}
+	if !store.GetSettings().WindowExpanded {
+		t.Fatalf("expected defaultSettings WindowExpanded=true")
+	}
+
+	st := store.GetSettings()
+	st.WindowExpanded = false
+	st.WindowExpandedConfigured = true
+	if err := store.UpdateSettings(st); err != nil {
+		t.Fatalf("UpdateSettings failed: %v", err)
+	}
+	if err := store.Save(); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+
+	reloaded := &Store{
+		filePath: cfgPath,
+		data: StoreData{
+			Profiles:      []Profile{},
+			Subscriptions: []Subscription{},
+			Settings:      defaultSettings(),
+		},
+	}
+	if err := reloaded.load(); err != nil {
+		t.Fatalf("reload load failed: %v", err)
+	}
+	got := reloaded.GetSettings()
+	if !got.WindowExpandedConfigured || got.WindowExpanded {
+		t.Fatalf("expected persisted WindowExpanded=false after reload, got %+v", got)
+	}
+}

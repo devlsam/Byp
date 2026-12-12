@@ -1,9 +1,11 @@
 package tun
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -19,13 +21,41 @@ type UpstreamTestResult struct {
 	Message    string `json:"message"`
 }
 
+var (
+	cgnatPrefix     = netip.MustParsePrefix("100.64.0.0/10")
+	rfc2544Prefix   = netip.MustParsePrefix("198.18.0.0/15")
+	thisNetPrefix   = netip.MustParsePrefix("0.0.0.0/8")
+	ietfProtoPrefix = netip.MustParsePrefix("192.0.0.0/24")
+)
+
+func isPublicRoutableIPv4(ip net.IP) bool {
+	v4 := ip.To4()
+	if v4 == nil {
+		return false
+	}
+	if v4.IsLoopback() || v4.IsPrivate() || v4.IsLinkLocalUnicast() || v4.IsLinkLocalMulticast() || v4.IsMulticast() || v4.IsUnspecified() {
+		return false
+	}
+	addr, ok := netip.AddrFromSlice(v4)
+	if !ok {
+		return false
+	}
+	if addr == netip.MustParseAddr("255.255.255.255") {
+		return false
+	}
+	return !cgnatPrefix.Contains(addr) &&
+		!rfc2544Prefix.Contains(addr) &&
+		!thisNetPrefix.Contains(addr) &&
+		!ietfProtoPrefix.Contains(addr)
+}
+
 // ResolveUpstreamTarget normalizes and resolves an upstream proxy host:port into a concrete IPv4 target.
 func ResolveUpstreamTarget(host string, port int) (resolvedIP string, target string, isPublic bool, err error) {
 	if port <= 0 || port > 65535 {
 		return "", "", false, fmt.Errorf("upstream port must be between 1 and 65535")
 	}
 
-	h := strings.TrimSpace(host)
+	h := strings.Trim(strings.TrimSpace(host), "[]")
 	if h == "" || strings.EqualFold(h, "localhost") {
 		h = "127.0.0.1"
 	}
@@ -43,7 +73,10 @@ func ResolveUpstreamTarget(host string, port int) (resolvedIP string, target str
 			return "", "", false, fmt.Errorf("IPv6 upstream address is not supported by TUN; use IPv4")
 		}
 	} else {
-		ips, lookupErr := net.LookupIP(h)
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+
+		ips, lookupErr := net.DefaultResolver.LookupIP(ctx, "ip4", h)
 		if lookupErr != nil {
 			return "", "", false, fmt.Errorf("failed to resolve host %q: %w", h, lookupErr)
 		}
@@ -60,7 +93,7 @@ func ResolveUpstreamTarget(host string, port int) (resolvedIP string, target str
 
 	resolvedIP = ip.String()
 	target = net.JoinHostPort(resolvedIP, strconv.Itoa(port))
-	isPublic = !ip.IsLoopback() && !ip.IsPrivate() && !ip.IsLinkLocalUnicast() && !ip.IsMulticast()
+	isPublic = isPublicRoutableIPv4(ip)
 	return resolvedIP, target, isPublic, nil
 }
 
@@ -142,4 +175,3 @@ func TestUpstreamProxy(host string, port int) UpstreamTestResult {
 		Message:    fmt.Sprintf("SOCKS5 proxy ready (%s)", target),
 	}
 }
-

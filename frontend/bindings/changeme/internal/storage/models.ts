@@ -9,6 +9,8 @@ export interface Profile {
     "port": number;
     "rawLink": string;
     "outboundJson": string;
+    "chainProfileId"?: string;
+    "favorite"?: boolean;
 
     /**
      * -1 = untested/timeout
@@ -87,14 +89,11 @@ export interface Settings {
      * active filtered rules for TUN driver
      */
     "splitDriverApps"?: string[] | null;
-
-    /**
-     * "vpn" | "direct"
-     */
+    "splitGhostLaneApps"?: string[] | null;
     "splitSystemGateway"?: string;
 
     /**
-     * JSON string of { [app]: "vpn" | "direct" }
+     * JSON string of { [app]: "vpn" | "direct" | "ghost_lane" }
      */
     "splitAppRoutes"?: string;
 
@@ -178,12 +177,25 @@ export interface Settings {
      * Wintun ring buffer capacity in MB (2, 4, 8)
      */
     "zeltunRingMb": number;
+
+    /**
+     * Allow TUN to use installed Ghost Lane split-tunnel driver
+     */
+    "ghostLanePluginEnabled": boolean;
+    "windowExpanded": boolean;
+    "windowExpandedConfigured": boolean;
+
+    /**
+     * Opt-in anonymous Hush usage analytics (default: false)
+     */
+    "analyticsEnabled": boolean;
 }
 
 export interface Subscription {
     "id": string;
     "name": string;
     "url": string;
+    "secretKey"?: string;
     "profileCount": number;
     "updatedAt": string;
 }

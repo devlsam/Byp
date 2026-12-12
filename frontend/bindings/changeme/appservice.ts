@@ -15,7 +15,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as core$0 from "./internal/core/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as plugins$0 from "./internal/plugins/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as storage$0 from "./internal/storage/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as telemetry$0 from "./internal/telemetry/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as tun$0 from "./internal/tun/models.js";
@@ -29,6 +35,13 @@ import * as $models from "./models.js";
  */
 export function AddSubscription(name: string, subURL: string): $CancellablePromise<void> {
     return $Call.ByID(450444448, name, subURL);
+}
+
+/**
+ * AddSubscriptionWithKey downloads a remote subscription (including optional Age-encrypted payloads) and saves its profiles.
+ */
+export function AddSubscriptionWithKey(name: string, subURL: string, secretKey: string): $CancellablePromise<void> {
+    return $Call.ByID(1674826951, name, subURL, secretKey);
 }
 
 /**
@@ -46,6 +59,13 @@ export function CheckForUpdates(): $CancellablePromise<$models.UpdateInfo | null
 }
 
 /**
+ * ClearDeveloperLogs clears the in-memory developer log buffer and notifies open log windows.
+ */
+export function ClearDeveloperLogs(): $CancellablePromise<void> {
+    return $Call.ByID(1885439808);
+}
+
+/**
  * Connect connects to the designated profile or external upstream proxy using the specified mode ("tun", "upstream", "proxy", or "core").
  */
 export function Connect(profileID: string, mode: string): $CancellablePromise<void> {
@@ -57,6 +77,28 @@ export function Connect(profileID: string, mode: string): $CancellablePromise<vo
  */
 export function ConnectDefault(): $CancellablePromise<void> {
     return $Call.ByID(3580808613);
+}
+
+/**
+ * ConnectWithGhostLaneRecovery connects in TUN/upstream mode passing ZELTUN_GHOST_LANE_RECOVER_ABANDONED.
+ */
+export function ConnectWithGhostLaneRecovery(profileID: string, mode: string): $CancellablePromise<void> {
+    return $Call.ByID(292334966, profileID, mode);
+}
+
+/**
+ * DeleteAnalyticsData deletes server-side analytics data for this install via /v1/forget
+ * and clears local analytics identifiers and queued events.
+ */
+export function DeleteAnalyticsData(): $CancellablePromise<telemetry$0.TelemetryStatus> {
+    return $Call.ByID(2689485283);
+}
+
+/**
+ * DeleteGhostLanePluginFiles removes staged driver files when not installed.
+ */
+export function DeleteGhostLanePluginFiles(): $CancellablePromise<plugins$0.GhostLanePluginStatus> {
+    return $Call.ByID(650801800);
 }
 
 /**
@@ -88,6 +130,27 @@ export function DownloadAndInstallUpdate(): $CancellablePromise<void> {
 }
 
 /**
+ * DownloadGhostLanePlugin downloads and SHA-256 verifies the pinned Ghost Lane driver files.
+ */
+export function DownloadGhostLanePlugin(): $CancellablePromise<plugins$0.GhostLanePluginStatus> {
+    return $Call.ByID(4046688712);
+}
+
+/**
+ * DuplicateProfile clones an existing profile as a manual copy for safe editing/testing.
+ */
+export function DuplicateProfile(profileID: string): $CancellablePromise<storage$0.Profile> {
+    return $Call.ByID(3336729492, profileID);
+}
+
+/**
+ * ExportProfileLink serializes a stored profile into a portable share URI where supported.
+ */
+export function ExportProfileLink(profileID: string): $CancellablePromise<string> {
+    return $Call.ByID(3572258993, profileID);
+}
+
+/**
  * GetAppVersion returns the active application version.
  */
 export function GetAppVersion(): $CancellablePromise<string> {
@@ -99,6 +162,20 @@ export function GetAppVersion(): $CancellablePromise<string> {
  */
 export function GetConfigJSON(profileID: string): $CancellablePromise<string> {
     return $Call.ByID(610968914, profileID);
+}
+
+/**
+ * GetDeveloperLogs returns a snapshot of the buffered real-time application logs.
+ */
+export function GetDeveloperLogs(): $CancellablePromise<$models.LogEntry[] | null> {
+    return $Call.ByID(926177899);
+}
+
+/**
+ * GetGhostLanePluginStatus inspects local files, Windows SCM service state, and Zeltun DLL availability.
+ */
+export function GetGhostLanePluginStatus(): $CancellablePromise<plugins$0.GhostLanePluginStatus> {
+    return $Call.ByID(119641030);
 }
 
 /**
@@ -137,10 +214,24 @@ export function GetSubscriptions(): $CancellablePromise<storage$0.Subscription[]
 }
 
 /**
+ * GetTelemetryStatus returns the current Hush analytics and error diagnostic status.
+ */
+export function GetTelemetryStatus(): $CancellablePromise<telemetry$0.TelemetryStatus> {
+    return $Call.ByID(4147287751);
+}
+
+/**
  * GetTunStats returns live extended statistics from the active native Zeltun TUN core.
  */
 export function GetTunStats(): $CancellablePromise<tun$0.ZeltunStats> {
     return $Call.ByID(3190701596);
+}
+
+/**
+ * GetWindowExpanded reports whether the main window is currently in Expanded Landscape mode.
+ */
+export function GetWindowExpanded(): $CancellablePromise<boolean> {
+    return $Call.ByID(1606135855);
 }
 
 /**
@@ -158,14 +249,42 @@ export function ImportFromClipboard(content: string): $CancellablePromise<number
 }
 
 /**
- * PingAllProfiles tests latency for all profiles concurrently using worker batching.
+ * InstallGhostLanePlugin installs and starts the signed Ghost Lane kernel driver via native Go Win32 FFI.
+ */
+export function InstallGhostLanePlugin(): $CancellablePromise<plugins$0.GhostLanePluginStatus> {
+    return $Call.ByID(2890714169);
+}
+
+/**
+ * LoadGhostLanePlugin starts the installed Ghost Lane kernel driver service and switches TUN onto it if active & enabled.
+ */
+export function LoadGhostLanePlugin(): $CancellablePromise<plugins$0.GhostLanePluginStatus> {
+    return $Call.ByID(3601311984);
+}
+
+/**
+ * OpenDeveloperLogsWindow opens or focuses a dedicated real-time terminal window for live logs.
+ */
+export function OpenDeveloperLogsWindow(): $CancellablePromise<void> {
+    return $Call.ByID(1952304527);
+}
+
+/**
+ * PingAllProfiles tests real end-to-end latency across all profiles using batched isolated Xray instances.
  */
 export function PingAllProfiles(): $CancellablePromise<{ [_ in string]?: number } | null> {
     return $Call.ByID(2220585915);
 }
 
 /**
- * PingProfile tests latency for an individual profile.
+ * PingConnection measures live warm 1-RTT latency through the active connection (Google with Cloudflare fallback).
+ */
+export function PingConnection(): $CancellablePromise<$models.ConnectionPingEvent> {
+    return $Call.ByID(3804129478);
+}
+
+/**
+ * PingProfile tests real end-to-end latency for an individual profile via Xray-core.
  */
 export function PingProfile(profileID: string): $CancellablePromise<number> {
     return $Call.ByID(1104802751, profileID);
@@ -179,6 +298,28 @@ export function Quit(): $CancellablePromise<void> {
 }
 
 /**
+ * RecoverGhostLanePlugin calls zeltun_recover_ghost_lane() while disconnected to clean up abandoned WFP sublayers.
+ */
+export function RecoverGhostLanePlugin(): $CancellablePromise<plugins$0.GhostLanePluginStatus> {
+    return $Call.ByID(3634466068);
+}
+
+/**
+ * ReorderProfiles persists user drag-and-drop profile ordering to storage.
+ */
+export function ReorderProfiles(orderedIDs: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3732557803, orderedIDs);
+}
+
+/**
+ * ReportFrontendError forwards a frontend runtime/render error to the Go-side privacy scrubber
+ * and SHA-256 fingerprinter. Raw strings are never persisted or transmitted.
+ */
+export function ReportFrontendError(report: telemetry$0.FrontendErrorReport): $CancellablePromise<void> {
+    return $Call.ByID(2688542514, report);
+}
+
+/**
  * ResetNetwork clears Windows system proxy settings, flushes virtual TUN routes, and stops core engines.
  */
 export function ResetNetwork(): $CancellablePromise<void> {
@@ -186,10 +327,24 @@ export function ResetNetwork(): $CancellablePromise<void> {
 }
 
 /**
+ * ResolveAppExecutable resolves a bare exe name (e.g. "Discord.exe") to its full installed path.
+ */
+export function ResolveAppExecutable(nameOrPath: string): $CancellablePromise<string> {
+    return $Call.ByID(2502938721, nameOrPath);
+}
+
+/**
  * RestartApp gracefully closes connections and restarts into the updated version.
  */
 export function RestartApp(): $CancellablePromise<void> {
     return $Call.ByID(2950999540);
+}
+
+/**
+ * RestartAsAdmin launches an elevated BYP instance via UAC and exits the current process.
+ */
+export function RestartAsAdmin(): $CancellablePromise<void> {
+    return $Call.ByID(2704466548);
 }
 
 /**
@@ -214,10 +369,32 @@ export function SelectAppExecutable(): $CancellablePromise<string> {
 }
 
 /**
+ * SetAnalyticsEnabled updates the user's opt-in anonymous analytics preference.
+ */
+export function SetAnalyticsEnabled(enabled: boolean): $CancellablePromise<telemetry$0.TelemetryStatus> {
+    return $Call.ByID(285962223, enabled);
+}
+
+/**
  * SetAutoStart configures whether the client starts on Windows boot.
  */
 export function SetAutoStart(enable: boolean): $CancellablePromise<void> {
     return $Call.ByID(3275390879, enable);
+}
+
+/**
+ * SetGhostLanePluginEnabled enables or disables Ghost Lane usage in TUN and seamlessly switches active sessions.
+ */
+export function SetGhostLanePluginEnabled(enabled: boolean): $CancellablePromise<plugins$0.GhostLanePluginStatus> {
+    return $Call.ByID(3407993481, enabled);
+}
+
+/**
+ * SetWindowExpanded switches the main window cleanly between Compact (420x660)
+ * and Expanded Landscape (790x540) using an atomic center-anchored resize.
+ */
+export function SetWindowExpanded(expanded: boolean): $CancellablePromise<boolean> {
+    return $Call.ByID(1853611123, expanded);
 }
 
 /**
@@ -232,6 +409,27 @@ export function ShowWindow(): $CancellablePromise<void> {
  */
 export function TestUpstreamProxy(host: string, port: number): $CancellablePromise<tun$0.UpstreamTestResult> {
     return $Call.ByID(327492609, host, port);
+}
+
+/**
+ * ToggleProfileFavorite toggles the Favorite status of a profile and persists it.
+ */
+export function ToggleProfileFavorite(profileID: string): $CancellablePromise<boolean> {
+    return $Call.ByID(2300567903, profileID);
+}
+
+/**
+ * UninstallGhostLanePlugin switches active Ghost Lane TUN to Wintun, deletes the SCM service, PnP root device, OEM INF, and files.
+ */
+export function UninstallGhostLanePlugin(): $CancellablePromise<plugins$0.GhostLanePluginStatus> {
+    return $Call.ByID(2672786910);
+}
+
+/**
+ * UnloadGhostLanePlugin safely switches any active Ghost Lane TUN session to Wintun and stops the kernel driver service.
+ */
+export function UnloadGhostLanePlugin(): $CancellablePromise<plugins$0.GhostLanePluginStatus> {
+    return $Call.ByID(2509408141);
 }
 
 /**
@@ -253,4 +451,11 @@ export function UpdateProfile(profile: storage$0.Profile): $CancellablePromise<v
  */
 export function UpdateSubscription(subID: string): $CancellablePromise<void> {
     return $Call.ByID(280978694, subID);
+}
+
+/**
+ * ValidateProfileJSON validates a raw outbound or full Xray config JSON using Xray-core's native builder.
+ */
+export function ValidateProfileJSON(rawJSON: string): $CancellablePromise<core$0.ValidationResult> {
+    return $Call.ByID(3225812815, rawJSON);
 }

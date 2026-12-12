@@ -11,13 +11,24 @@ import type * as main$0 from "../../../../../changeme/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as core$0 from "../../../../../changeme/internal/core/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as plugins$0 from "../../../../../changeme/internal/plugins/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as tun$0 from "../../../../../changeme/internal/tun/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "connection:ping": main$0.ConnectionPingEvent;
+            "devlog:clear": boolean;
+            "devlog:entry": main$0.LogEntry;
             "log:new": string;
+            "plugin:progress": plugins$0.PluginProgressEvent;
             "profile:ping": main$0.PingEvent;
             "traffic:update": core$0.TrafficStats;
+            "tun:stats": tun$0.ZeltunStats;
             "vpn:status": main$0.VpnStatusEvent;
         }
     }

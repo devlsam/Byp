@@ -9,7 +9,10 @@ import (
 
 	"changeme/internal/core"
 	"changeme/internal/storage"
+	"changeme/internal/telemetry"
 )
+
+const maxSubscriptionResponseBytes = 10 << 20 // 10 MiB safety cap
 
 // GetProfiles returns all configured profiles.
 func (a *AppService) GetProfiles() []storage.Profile {
@@ -26,10 +29,12 @@ func (a *AppService) ImportFromClipboard(content string) (int, error) {
 	profiles, err := a.xrayMgr.ParseShareLinks(content)
 	if err != nil {
 		a.log("Failed to parse links from clipboard: %v", err)
+		a.onAppError("profile", "import_clipboard", err, telemetry.ErrorContext{Component: "configs"})
 		return 0, err
 	}
 
 	if err := a.store.AddProfiles(profiles); err != nil {
+		a.onAppError("profile", "import_clipboard", err, telemetry.ErrorContext{Component: "configs"})
 		return 0, err
 	}
 
@@ -37,13 +42,11 @@ func (a *AppService) ImportFromClipboard(content string) (int, error) {
 	return len(profiles), nil
 }
 
-// AddSubscription downloads remote subscription configurations and saves the extracted profiles.
-func (a *AppService) AddSubscription(name string, subURL string) error {
-	a.log("Fetching subscription from %s...", subURL)
-
-	req, err := http.NewRequest("GET", subURL, nil)
+func (a *AppService) fetchAndParseSubscription(subURL, secretKey, action string) ([]storage.Profile, error) {
+	req, err := http.NewRequest(http.MethodGet, subURL, nil)
 	if err != nil {
-		return err
+		a.onAppError("subscription", action, err, telemetry.ErrorContext{Component: "configs"})
+		return nil, err
 	}
 	req.Header.Set("User-Agent", "v2rayN/6.23")
 
@@ -51,18 +54,49 @@ func (a *AppService) AddSubscription(name string, subURL string) error {
 	resp, err := client.Do(req)
 	if err != nil {
 		a.log("Subscription request failed: %v", err)
-		return err
+		a.onAppError("subscription", action, err, telemetry.ErrorContext{Component: "configs"})
+		return nil, err
 	}
 	defer resp.Body.Close()
 
-	bodyBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		err := fmt.Errorf("subscription server returned HTTP %d", resp.StatusCode)
+		a.onAppError("subscription", action, err, telemetry.ErrorContext{Component: "configs", HTTPStatus: resp.StatusCode})
+		return nil, err
 	}
 
-	profiles, err := a.xrayMgr.ParseShareLinks(string(bodyBytes))
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxSubscriptionResponseBytes+1))
 	if err != nil {
-		return fmt.Errorf("failed to parse subscription profiles: %w", err)
+		a.onAppError("subscription", action, err, telemetry.ErrorContext{Component: "configs", HTTPStatus: resp.StatusCode})
+		return nil, err
+	}
+	if len(bodyBytes) > maxSubscriptionResponseBytes {
+		err := fmt.Errorf("subscription response exceeded %d byte limit", maxSubscriptionResponseBytes)
+		a.onAppError("subscription", action, err, telemetry.ErrorContext{Component: "configs", HTTPStatus: resp.StatusCode})
+		return nil, err
+	}
+
+	profiles, err := a.xrayMgr.ParseShareLinksWithKey(string(bodyBytes), secretKey)
+	if err != nil {
+		wrapped := fmt.Errorf("failed to parse subscription profiles: %w", err)
+		a.onAppError("subscription", action, wrapped, telemetry.ErrorContext{Component: "configs", HTTPStatus: resp.StatusCode})
+		return nil, wrapped
+	}
+	return profiles, nil
+}
+
+// AddSubscription downloads remote subscription configurations and saves the extracted profiles.
+func (a *AppService) AddSubscription(name string, subURL string) error {
+	return a.AddSubscriptionWithKey(name, subURL, "")
+}
+
+// AddSubscriptionWithKey downloads a remote subscription (including optional Age-encrypted payloads) and saves its profiles.
+func (a *AppService) AddSubscriptionWithKey(name string, subURL string, secretKey string) error {
+	a.log("Fetching subscription from %s...", subURL)
+
+	profiles, err := a.fetchAndParseSubscription(subURL, secretKey, "sub_add")
+	if err != nil {
+		return err
 	}
 
 	subID := fmt.Sprintf("sub-%d", time.Now().UnixNano())
@@ -74,14 +108,17 @@ func (a *AppService) AddSubscription(name string, subURL string) error {
 		ID:           subID,
 		Name:         name,
 		URL:          subURL,
+		SecretKey:    secretKey,
 		ProfileCount: len(profiles),
 		UpdatedAt:    time.Now(),
 	}
 
 	if err := a.store.SaveSubscription(sub); err != nil {
+		a.onAppError("subscription", "sub_add", err, telemetry.ErrorContext{Component: "configs"})
 		return err
 	}
 	if err := a.store.AddProfiles(profiles); err != nil {
+		a.onAppError("subscription", "sub_add", err, telemetry.ErrorContext{Component: "configs"})
 		return err
 	}
 
@@ -105,28 +142,9 @@ func (a *AppService) UpdateSubscription(subID string) error {
 
 	a.log("Updating subscription '%s' from %s...", target.Name, target.URL)
 
-	req, err := http.NewRequest("GET", target.URL, nil)
+	profiles, err := a.fetchAndParseSubscription(target.URL, target.SecretKey, "sub_update")
 	if err != nil {
 		return err
-	}
-	req.Header.Set("User-Agent", "v2rayN/6.23")
-
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		a.log("Subscription request failed: %v", err)
-		return err
-	}
-	defer resp.Body.Close()
-
-	bodyBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-
-	profiles, err := a.xrayMgr.ParseShareLinks(string(bodyBytes))
-	if err != nil {
-		return fmt.Errorf("failed to parse subscription profiles: %w", err)
 	}
 
 	_ = a.store.DeleteProfilesBySubscription(subID)
@@ -139,9 +157,11 @@ func (a *AppService) UpdateSubscription(subID string) error {
 	target.UpdatedAt = time.Now()
 
 	if err := a.store.SaveSubscription(*target); err != nil {
+		a.onAppError("subscription", "sub_update", err, telemetry.ErrorContext{Component: "configs"})
 		return err
 	}
 	if err := a.store.AddProfiles(profiles); err != nil {
+		a.onAppError("subscription", "sub_update", err, telemetry.ErrorContext{Component: "configs"})
 		return err
 	}
 
@@ -174,17 +194,27 @@ func (a *AppService) UpdateAllSubscriptions() (int, error) {
 // DeleteProfile removes a profile by its unique ID.
 func (a *AppService) DeleteProfile(profileID string) error {
 	a.mu.RLock()
-	if a.connected && a.activeProfileID == profileID {
-		a.mu.RUnlock()
+	shouldDisconnect := a.connected && a.activeProfileID == profileID
+	a.mu.RUnlock()
+	if shouldDisconnect {
 		_ = a.Disconnect()
-	} else {
-		a.mu.RUnlock()
 	}
 	return a.store.DeleteProfile(profileID)
 }
 
 // DeleteSubscription removes a subscription and all associated profiles.
 func (a *AppService) DeleteSubscription(subID string) error {
+	a.mu.RLock()
+	activeID := a.activeProfileID
+	isConn := a.connected
+	a.mu.RUnlock()
+
+	if isConn && activeID != "" {
+		if prof := a.store.GetProfile(activeID); prof != nil && prof.SubscriptionID == subID {
+			_ = a.Disconnect()
+		}
+	}
+
 	_ = a.store.DeleteProfilesBySubscription(subID)
 	return a.store.DeleteSubscription(subID)
 }
@@ -203,6 +233,7 @@ func (a *AppService) UpdateProfile(profile storage.Profile) error {
 	}
 
 	if err := a.store.SaveProfile(profile); err != nil {
+		a.onAppError("profile", "profile_save", err, telemetry.ErrorContext{Component: "configs"})
 		return err
 	}
 
@@ -216,7 +247,7 @@ func (a *AppService) UpdateProfile(profile storage.Profile) error {
 				bindIP = adapterInfo.LanIP.String()
 			}
 		}
-		if cfgJSON, err := a.buildProfileConfig(&profile, bindIP); err == nil {
+		if cfgJSON, _, err := a.buildProfileConfig(&profile, bindIP); err == nil {
 			_ = a.xrayMgr.Start(cfgJSON)
 		}
 	}
@@ -228,11 +259,13 @@ func (a *AppService) UpdateProfile(profile storage.Profile) error {
 func (a *AppService) BuildCustomProfile(params core.CustomOutboundParams) (storage.Profile, error) {
 	ob, err := core.BuildOutboundFromParams(params)
 	if err != nil {
+		a.onAppError("profile", "profile_build", err, telemetry.ErrorContext{Component: "configs"})
 		return storage.Profile{}, err
 	}
 
 	obBytes, err := json.Marshal(ob)
 	if err != nil {
+		a.onAppError("profile", "profile_build", err, telemetry.ErrorContext{Component: "configs"})
 		return storage.Profile{}, err
 	}
 
@@ -253,4 +286,60 @@ func (a *AppService) BuildCustomProfile(params core.CustomOutboundParams) (stora
 		Ping:         -1,
 		CreatedAt:    now,
 	}, nil
+}
+
+// ValidateProfileJSON validates a raw outbound or full Xray config JSON using Xray-core's native builder.
+func (a *AppService) ValidateProfileJSON(rawJSON string) core.ValidationResult {
+	return core.ValidateConfigJSON(rawJSON)
+}
+
+// ExportProfileLink serializes a stored profile into a portable share URI where supported.
+func (a *AppService) ExportProfileLink(profileID string) (string, error) {
+	profile := a.store.GetProfile(profileID)
+	if profile == nil {
+		return "", fmt.Errorf("profile not found: %s", profileID)
+	}
+	return core.ExportProfileToShareLink(profile.OutboundJSON, profile.Name)
+}
+
+// DuplicateProfile clones an existing profile as a manual copy for safe editing/testing.
+func (a *AppService) DuplicateProfile(profileID string) (storage.Profile, error) {
+	src := a.store.GetProfile(profileID)
+	if src == nil {
+		return storage.Profile{}, fmt.Errorf("profile not found: %s", profileID)
+	}
+
+	now := time.Now()
+	copyProf := *src
+	copyProf.ID = fmt.Sprintf("prof-%d", now.UnixNano())
+	copyProf.Name = src.Name + " (Copy)"
+	copyProf.SubscriptionID = ""
+	copyProf.Ping = -1
+	copyProf.CreatedAt = now
+
+	if err := a.store.SaveProfile(copyProf); err != nil {
+		a.onAppError("profile", "profile_duplicate", err, telemetry.ErrorContext{Component: "configs"})
+		return storage.Profile{}, err
+	}
+	a.log("Duplicated profile '%s' -> '%s'", src.Name, copyProf.Name)
+	return copyProf, nil
+}
+
+// ToggleProfileFavorite toggles the Favorite status of a profile and persists it.
+func (a *AppService) ToggleProfileFavorite(profileID string) (bool, error) {
+	fav, err := a.store.ToggleProfileFavorite(profileID)
+	if err != nil {
+		a.onAppError("profile", "profile_favorite", err, telemetry.ErrorContext{Component: "configs"})
+		return false, err
+	}
+	return fav, nil
+}
+
+// ReorderProfiles persists user drag-and-drop profile ordering to storage.
+func (a *AppService) ReorderProfiles(orderedIDs []string) error {
+	if err := a.store.ReorderProfiles(orderedIDs); err != nil {
+		a.onAppError("profile", "profile_reorder", err, telemetry.ErrorContext{Component: "configs"})
+		return err
+	}
+	return nil
 }

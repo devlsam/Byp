@@ -19,10 +19,9 @@ type XrayManager struct {
 	lastUplink    int64
 	lastDownlink  int64
 	lastStatsTime time.Time
-	baseUplink    int64
-	baseDownlink  int64
 	grpcConn      *grpc.ClientConn
 	statsClient   statscommand.StatsServiceClient
+	apiPort       int
 }
 
 // NewXrayManager creates a new XrayManager instance.
@@ -32,18 +31,28 @@ func NewXrayManager() *XrayManager {
 	}
 }
 
+func (m *XrayManager) closeGRPCClientLocked() {
+	if m.grpcConn != nil {
+		_ = m.grpcConn.Close()
+		m.grpcConn = nil
+		m.statsClient = nil
+		m.apiPort = 0
+	}
+}
+
 // Start launches the embedded Xray instance using the provided configuration JSON.
 func (m *XrayManager) Start(configJSON string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.grpcConn != nil {
-		_ = m.grpcConn.Close()
-		m.grpcConn = nil
-		m.statsClient = nil
-	}
+	m.closeGRPCClientLocked()
 
 	if xray.GetXrayState() {
+		if err := xray.StopXray(); err != nil {
+			return fmt.Errorf("failed to stop existing xray core: %w", err)
+		}
+	} else {
+		// Clear any stopped-but-unclosed singleton server reference before RunXray.
 		_ = xray.StopXray()
 	}
 
@@ -53,8 +62,6 @@ func (m *XrayManager) Start(configJSON string) error {
 
 	m.lastUplink = 0
 	m.lastDownlink = 0
-	m.baseUplink = 0
-	m.baseDownlink = 0
 	m.lastStatsTime = time.Now()
 
 	return nil
@@ -65,11 +72,7 @@ func (m *XrayManager) Stop() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.grpcConn != nil {
-		_ = m.grpcConn.Close()
-		m.grpcConn = nil
-		m.statsClient = nil
-	}
+	m.closeGRPCClientLocked()
 
 	if !xray.GetXrayState() {
 		return nil
@@ -90,47 +93,60 @@ func (m *XrayManager) Version() string {
 
 // QueryTrafficStats queries the internal gRPC StatsService for upload/download speeds and totals.
 func (m *XrayManager) QueryTrafficStats(apiPort int) (TrafficStats, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	if !xray.GetXrayState() {
 		return TrafficStats{}, nil
 	}
 
+	m.mu.Lock()
+	if m.grpcConn != nil && m.apiPort != apiPort {
+		m.closeGRPCClientLocked()
+	}
 	if m.grpcConn == nil || m.statsClient == nil {
 		target := fmt.Sprintf("127.0.0.1:%d", apiPort)
 		conn, err := grpc.NewClient(target, grpc.WithTransportCredentials(insecure.NewCredentials()))
 		if err != nil {
+			m.mu.Unlock()
 			return TrafficStats{}, err
 		}
 		m.grpcConn = conn
 		m.statsClient = statscommand.NewStatsServiceClient(conn)
+		m.apiPort = apiPort
 	}
+	client := m.statsClient
+	m.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
 	defer cancel()
 
-	resp, err := m.statsClient.QueryStats(ctx, &statscommand.QueryStatsRequest{
-		Pattern: "traffic>>>",
+	resp, err := client.QueryStats(ctx, &statscommand.QueryStatsRequest{
+		Pattern: "inbound>>>",
 		Reset_:  false,
 	})
 	if err != nil {
-		if m.grpcConn != nil {
-			_ = m.grpcConn.Close()
-			m.grpcConn = nil
-			m.statsClient = nil
+		m.mu.Lock()
+		if m.statsClient == client {
+			m.closeGRPCClientLocked()
 		}
+		m.mu.Unlock()
 		return TrafficStats{}, err
 	}
 
+	// Count client inbound counters only (excluding api-in) so proxied bytes are not
+	// double-counted across inbound + outbound or multi-hop dialerProxy chains.
 	var currentUplink, currentDownlink int64
 	for _, stat := range resp.Stat {
-		if strings.HasSuffix(stat.Name, "traffic>>>uplink") {
+		if strings.HasPrefix(stat.Name, "inbound>>>api-in>>>") {
+			continue
+		}
+		if strings.HasSuffix(stat.Name, ">>>traffic>>>uplink") {
 			currentUplink += stat.Value
-		} else if strings.HasSuffix(stat.Name, "traffic>>>downlink") {
+		} else if strings.HasSuffix(stat.Name, ">>>traffic>>>downlink") {
 			currentDownlink += stat.Value
 		}
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	now := time.Now()
 	elapsed := now.Sub(m.lastStatsTime).Seconds()

@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import type { Settings } from '../../../../bindings/changeme/internal/storage/models';
 import { AlertCircle } from '../../../icons';
 import { SHIELD_TOGGLES, type BooleanSettingKey } from './tunConfig';
-import { TunToggleRow } from './TunPrimitives';
+import { SwitchRow } from '../../ui/Controls';
 
 interface TunShieldSectionProps {
   settings: Settings;
@@ -20,11 +20,12 @@ export const TunShieldSection: React.FC<TunShieldSectionProps> = React.memo(
       {/* Unified Hairline-Divided Guard Surface */}
       <div className="rounded-xl bg-[#121317] border border-white/[0.06] divide-y divide-white/[0.06] overflow-hidden">
         {SHIELD_TOGGLES.map((item) => (
-          <TunToggleRow
+          <SwitchRow
             key={item.key}
-            item={item}
+            title={item.title}
+            description={item.desc}
             enabled={Boolean(settings[item.key])}
-            onToggleKey={onToggleKey}
+            onToggle={() => onToggleKey(item.key)}
             variant="divided"
           />
         ))}

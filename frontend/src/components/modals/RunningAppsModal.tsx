@@ -1,30 +1,13 @@
-import React from 'react';
-import {
-  Cpu,
-  X,
-  Search,
-  RefreshCw,
-  Headphones,
-  Gamepad,
-  Globe,
-  Radio,
-  FileCode,
-  Layers,
-  Check,
-  Plus,
-} from '../../icons';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Cpu, X, Search, RefreshCw, Check, Plus } from '../../icons';
+import { AppService } from '../../../bindings/changeme';
 import { getAppVisual } from '../../utils/formatters';
+import { AppVisualIcon } from '../common/AppVisualIcon';
 import type { ProcessAppInfo } from '../../../bindings/changeme/internal/tun/models';
 import type { Settings } from '../../../bindings/changeme/internal/storage/models';
 
 interface RunningAppsModalProps {
-  show: boolean;
   onClose: () => void;
-  runningApps: ProcessAppInfo[];
-  runningAppsLoading: boolean;
-  filteredRunningApps: ProcessAppInfo[];
-  appSearchQuery: string;
-  setAppSearchQuery: (query: string) => void;
   settings: Settings;
   onAddRunningApp: (app: ProcessAppInfo) => void;
 }
@@ -33,17 +16,39 @@ interface RunningAppsModalProps {
  * Modal displaying currently running Windows processes for quick split-tunnel rule assignment.
  */
 export const RunningAppsModal: React.FC<RunningAppsModalProps> = ({
-  show,
   onClose,
-  runningApps,
-  runningAppsLoading,
-  filteredRunningApps,
-  appSearchQuery,
-  setAppSearchQuery,
   settings,
   onAddRunningApp,
 }) => {
-  if (!show) return null;
+  const [runningApps, setRunningApps] = useState<ProcessAppInfo[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    AppService.GetRunningApps()
+      .then((apps) => {
+        if (active) setRunningApps(apps || []);
+      })
+      .catch((err) => {
+        console.error('Running Apps Error', err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filteredRunningApps = useMemo(() => {
+    if (!searchQuery.trim()) return runningApps;
+    const q = searchQuery.toLowerCase();
+    return runningApps.filter(
+      (app) => app.name.toLowerCase().includes(q) || app.path.toLowerCase().includes(q)
+    );
+  }, [runningApps, searchQuery]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
@@ -71,8 +76,8 @@ export const RunningAppsModal: React.FC<RunningAppsModalProps> = ({
             <input
               type="text"
               placeholder="Filter processes (e.g. discord, chrome)..."
-              value={appSearchQuery}
-              onChange={(e) => setAppSearchQuery(e.target.value)}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-8 pr-3 py-1.5 bg-[#121317] border border-white/10 rounded-xl text-white text-xs placeholder:text-zinc-600 focus:outline-none focus:border-white/40"
               autoFocus
             />
@@ -80,8 +85,8 @@ export const RunningAppsModal: React.FC<RunningAppsModalProps> = ({
         </div>
 
         {/* Process List */}
-        <div className="flex-1 overflow-y-auto no-scrollbar py-1 space-y-1.5 min-h-[220px]">
-          {runningAppsLoading ? (
+        <div className="flex-1 overflow-y-auto py-1 space-y-1.5 min-h-[220px]">
+          {loading ? (
             <div className="p-8 text-center text-xs text-zinc-400 flex flex-col items-center justify-center space-y-2">
               <RefreshCw className="w-5 h-5 animate-spin text-zinc-400" />
               <span>Scanning active Windows processes...</span>
@@ -107,12 +112,7 @@ export const RunningAppsModal: React.FC<RunningAppsModalProps> = ({
                 >
                   <div className="flex items-center space-x-2.5 min-w-0 pr-2">
                     <div className="w-7 h-7 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
-                      {visual.iconType === 'chat' && <Headphones className="w-3.5 h-3.5 text-zinc-300" />}
-                      {visual.iconType === 'game' && <Gamepad className="w-3.5 h-3.5 text-zinc-300" />}
-                      {visual.iconType === 'browser' && <Globe className="w-3.5 h-3.5 text-zinc-300" />}
-                      {visual.iconType === 'music' && <Radio className="w-3.5 h-3.5 text-zinc-300" />}
-                      {visual.iconType === 'code' && <FileCode className="w-3.5 h-3.5 text-zinc-300" />}
-                      {visual.iconType === 'default' && <Layers className="w-3.5 h-3.5 text-zinc-300" />}
+                      <AppVisualIcon iconType={visual.iconType} />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center space-x-1.5">

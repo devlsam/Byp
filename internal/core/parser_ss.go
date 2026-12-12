@@ -1,39 +1,23 @@
 package core
 
 import (
-	"encoding/base64"
 	"fmt"
 	"net"
-	"net/url"
 	"strconv"
 	"strings"
 )
 
-// decodeBase64Safe safely decodes standard, URL-safe, or unpadded base64 strings.
-func decodeBase64Safe(s string) ([]byte, error) {
-	s = strings.TrimSpace(s)
-	s = strings.ReplaceAll(s, "-", "+")
-	s = strings.ReplaceAll(s, "_", "/")
-	switch len(s) % 4 {
-	case 2:
-		s += "=="
-	case 3:
-		s += "="
-	}
-	return base64.StdEncoding.DecodeString(s)
-}
-
 // parseShadowsocks parses Shadowsocks ss:// links into Xray outbound structures.
 func parseShadowsocks(trimmed string, index int) (map[string]any, error) {
-	withoutPrefix := strings.TrimPrefix(trimmed, "ss://")
+	withoutPrefix, ok := stripSchemePrefix(trimmed, "ss://")
+	if !ok {
+		return nil, fmt.Errorf("invalid shadowsocks scheme")
+	}
 	tag := fmt.Sprintf("ss-node-%d", index+1)
 
 	if hashIdx := strings.Index(withoutPrefix, "#"); hashIdx != -1 {
-		rawTag := withoutPrefix[hashIdx+1:]
-		if unescaped, err := url.QueryUnescape(rawTag); err == nil {
-			tag = unescaped
-		} else {
-			tag = rawTag
+		if decodedTag := decodePercentRemark(withoutPrefix[hashIdx+1:]); decodedTag != "" {
+			tag = decodedTag
 		}
 		withoutPrefix = withoutPrefix[:hashIdx]
 	}
@@ -42,30 +26,13 @@ func parseShadowsocks(trimmed string, index int) (map[string]any, error) {
 		withoutPrefix = withoutPrefix[:qIdx]
 	}
 
-	var method, password, host string
-	var port int
-
-	if atIdx := strings.Index(withoutPrefix, "@"); atIdx != -1 {
+	var credsStr, hostPart string
+	if atIdx := strings.LastIndex(withoutPrefix, "@"); atIdx != -1 {
 		credsPart := withoutPrefix[:atIdx]
-		hostPart := withoutPrefix[atIdx+1:]
-
-		decodedCreds, err := decodeBase64Safe(credsPart)
-		credsStr := credsPart
-		if err == nil && strings.Contains(string(decodedCreds), ":") {
+		hostPart = withoutPrefix[atIdx+1:]
+		credsStr = credsPart
+		if decodedCreds, err := decodeBase64Safe(credsPart); err == nil && strings.Contains(string(decodedCreds), ":") {
 			credsStr = string(decodedCreds)
-		}
-		parts := strings.SplitN(credsStr, ":", 2)
-		if len(parts) == 2 {
-			method = parts[0]
-			password = parts[1]
-		}
-
-		if h, pStr, err := net.SplitHostPort(hostPart); err == nil {
-			host = h
-			port, _ = strconv.Atoi(pStr)
-		} else {
-			host = hostPart
-			port = 8388
 		}
 	} else {
 		decoded, err := decodeBase64Safe(withoutPrefix)
@@ -73,29 +40,25 @@ func parseShadowsocks(trimmed string, index int) (map[string]any, error) {
 			return nil, fmt.Errorf("invalid shadowsocks base64: %w", err)
 		}
 		decodedStr := string(decoded)
-		atIdx := strings.Index(decodedStr, "@")
+		atIdx := strings.LastIndex(decodedStr, "@")
 		if atIdx == -1 {
 			return nil, fmt.Errorf("invalid shadowsocks format: missing @")
 		}
-		credsPart := decodedStr[:atIdx]
-		hostPart := decodedStr[atIdx+1:]
-
-		parts := strings.SplitN(credsPart, ":", 2)
-		if len(parts) == 2 {
-			method = parts[0]
-			password = parts[1]
-		}
-		if h, pStr, err := net.SplitHostPort(hostPart); err == nil {
-			host = h
-			port, _ = strconv.Atoi(pStr)
-		} else {
-			host = hostPart
-			port = 8388
-		}
+		credsStr = decodedStr[:atIdx]
+		hostPart = decodedStr[atIdx+1:]
 	}
 
+	method, password, _ := strings.Cut(credsStr, ":")
 	if method == "" {
 		method = "aes-256-gcm"
+	}
+
+	host, port, err := parseShadowsocksEndpoint(hostPart)
+	if err != nil {
+		return nil, err
+	}
+	if password == "" {
+		return nil, fmt.Errorf("shadowsocks URI missing password")
 	}
 
 	return map[string]any{
@@ -116,4 +79,19 @@ func parseShadowsocks(trimmed string, index int) (map[string]any, error) {
 			"network": "tcp",
 		},
 	}, nil
+}
+
+func parseShadowsocksEndpoint(hostPart string) (string, int, error) {
+	if h, pStr, err := net.SplitHostPort(strings.TrimSuffix(hostPart, "/")); err == nil {
+		port, err := strconv.Atoi(pStr)
+		if err != nil || port < 1 || port > 65535 || h == "" {
+			return "", 0, fmt.Errorf("invalid shadowsocks endpoint %q", hostPart)
+		}
+		return strings.Trim(h, "[]"), port, nil
+	}
+	host := strings.Trim(strings.TrimSuffix(strings.TrimSpace(hostPart), "/"), "[]")
+	if host == "" {
+		return "", 0, fmt.Errorf("shadowsocks URI missing host")
+	}
+	return host, 8388, nil
 }

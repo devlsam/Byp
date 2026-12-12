@@ -8,6 +8,8 @@ export {
 
 export type {
     AppState,
+    ConnectionPingEvent,
+    LogEntry,
     PingEvent,
     UpdateInfo,
     VpnStatusEvent

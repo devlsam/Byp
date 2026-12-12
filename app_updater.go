@@ -9,14 +9,10 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/updater"
 
 	"changeme/internal/storage"
+	"changeme/internal/telemetry"
 )
 
-
-const updateCheckUnit = time.Hour 
-
-  
-
-  
+const updateCheckUnit = time.Hour
 
 func isUpdaterBusyOrReady(s updater.State) bool {
 	switch s {
@@ -90,7 +86,9 @@ func (a *AppService) CheckForUpdates() (*UpdateInfo, error) {
 
 	rel, err := a.app.Updater.Check(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("check for updates failed: %w", err)
+		wrapped := fmt.Errorf("check for updates failed: %w", err)
+		a.onAppError("updater", "update_check", wrapped, telemetry.ErrorContext{Component: "settings"})
+		return nil, wrapped
 	}
 
 	currentVer := a.app.Updater.CurrentVersion()
@@ -121,7 +119,9 @@ func (a *AppService) DownloadAndInstallUpdate() error {
 	defer cancel()
 
 	if err := a.app.Updater.DownloadAndInstall(ctx); err != nil {
-		return fmt.Errorf("download/install failed: %w", err)
+		wrapped := fmt.Errorf("download/install failed: %w", err)
+		a.onAppError("updater", "update_install", wrapped, telemetry.ErrorContext{Component: "settings"})
+		return wrapped
 	}
 	return nil
 }
@@ -132,6 +132,7 @@ func (a *AppService) RestartApp() error {
 		return fmt.Errorf("updater not initialized")
 	}
 	_ = a.Disconnect()
+	_ = a.tunMgr.SleepGhostLaneDriverOnExit()
 	return a.app.Updater.Restart(context.Background())
 }
 

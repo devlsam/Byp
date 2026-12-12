@@ -4,15 +4,16 @@ import { Events } from '@wailsio/runtime';
 import { AppService } from '../../../../bindings/changeme';
 import type { ZeltunStats } from '../../../../bindings/changeme/internal/tun/models';
 import { Check, ChevronRight, Cpu, ZeltunIcon } from '../../../icons';
+import { formatBytes } from '../../../utils/formatters';
 import {
   areTunStatsEqual,
-  formatCompactBytes,
   TUN_ENGINE_CORES,
   type TunEngine,
 } from './tunConfig';
 
 interface TunAdapterHeaderCardProps {
   activeEngine: TunEngine;
+  activeTunBackend?: string;
   connected: boolean;
   mode: string;
   currentMtu: number;
@@ -26,7 +27,16 @@ interface TunAdapterHeaderCardProps {
  * and isolated 1s live Zeltun telemetry HUD.
  */
 export const TunAdapterHeaderCard: React.FC<TunAdapterHeaderCardProps> = React.memo(
-  ({ activeEngine, connected, mode, currentMtu, isActive, onSwitchToTun, onSwitchEngine }) => {
+  ({
+    activeEngine,
+    activeTunBackend = '',
+    connected,
+    mode,
+    currentMtu,
+    isActive,
+    onSwitchToTun,
+    onSwitchEngine,
+  }) => {
     const [tunStats, setTunStats] = useState<ZeltunStats | null>(null);
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -99,7 +109,7 @@ export const TunAdapterHeaderCard: React.FC<TunAdapterHeaderCardProps> = React.m
       <div ref={containerRef} className="relative z-30 shrink-0">
         <div className="modern-surface rounded-2xl border border-white/10">
           {/* Interactive Adapter & Engine Row */}
-          <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2 px-3 py-2">
             <button
               type="button"
               aria-expanded={isMenuOpen}
@@ -136,9 +146,15 @@ export const TunAdapterHeaderCard: React.FC<TunAdapterHeaderCardProps> = React.m
                   </div>
                   <div className="text-[10px] text-zinc-400 truncate mt-0.5">
                     {isTunRunning
-                      ? mode === 'upstream'
-                        ? `BYP-TUN Active (Upstream) · MTU ${currentMtu}`
-                        : `BYP-TUN Active · MTU ${currentMtu}`
+                      ? `${
+                          mode === 'upstream' ? 'BYP-TUN Active (Upstream)' : 'BYP-TUN Active'
+                        }${
+                          activeEngine === 'zeltun'
+                            ? activeTunBackend === 'ghost_lane'
+                              ? ' · Ghost Lane'
+                              : ' · Wintun'
+                            : ''
+                        } · MTU ${currentMtu}`
                       : !isTunMode
                       ? `${mode.toUpperCase()} Mode · MTU ${currentMtu}`
                       : `BYP-TUN Standby · MTU ${currentMtu}`}
@@ -173,9 +189,9 @@ export const TunAdapterHeaderCard: React.FC<TunAdapterHeaderCardProps> = React.m
             <div className="px-3 pb-2 pt-1.5 border-t border-white/[0.08] space-y-1">
               <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
                 <div className="text-white font-semibold truncate">
-                  {formatCompactBytes(tunStats.rxBytes)}{' '}
+                  {formatBytes(tunStats.rxBytes)}{' '}
                   <span className="text-zinc-500 font-normal">/</span>{' '}
-                  {formatCompactBytes(tunStats.txBytes)}
+                  {formatBytes(tunStats.txBytes)}
                 </div>
                 <div className="text-zinc-300 shrink-0">
                   {tunStats.activeTcpConns} TCP · {tunStats.activeUdpSessions} UDP
@@ -193,8 +209,12 @@ export const TunAdapterHeaderCard: React.FC<TunAdapterHeaderCardProps> = React.m
                   />
                 </div>
                 <div className="flex items-center justify-between text-[9px] font-mono tabular-nums text-zinc-400">
-                  <span>Proxy {formatCompactBytes(tunStats.proxyBytes)} ({proxyPct}%)</span>
-                  <span>Direct {formatCompactBytes(tunStats.directBytes)}</span>
+                  <span>Proxy {formatBytes(tunStats.proxyBytes)} ({proxyPct}%)</span>
+                  <span>
+                    {activeTunBackend === 'ghost_lane'
+                      ? 'Direct via Ghost Lane'
+                      : `Direct ${formatBytes(tunStats.directBytes)}`}
+                  </span>
                 </div>
               </div>
             </div>
