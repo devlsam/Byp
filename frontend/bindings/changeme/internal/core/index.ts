@@ -3,5 +3,6 @@
 
 export type {
     CustomOutboundParams,
-    TrafficStats
+    TrafficStats,
+    ValidationResult
 } from "./models.js";

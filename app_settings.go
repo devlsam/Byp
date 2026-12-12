@@ -6,6 +6,7 @@ import (
 
 	"changeme/internal/core"
 	"changeme/internal/storage"
+	"changeme/internal/telemetry"
 	"changeme/internal/tun"
 )
 
@@ -35,6 +36,7 @@ func tunOptionsFromSettings(s storage.Settings) tun.ZeltunOptions {
 		BlockIpv6:      s.ZeltunBlockIpv6,
 		UdpTimeoutSec:  s.ZeltunUdpTimeoutSec,
 		RingMB:         s.ZeltunRingMB,
+		UseGhostLane:   s.GhostLanePluginEnabled,
 	}.Normalize()
 }
 
@@ -51,6 +53,14 @@ func effectiveSplitDriverApps(s storage.Settings) []string {
 		return nil
 	}
 	return s.SplitTunnelApps
+}
+
+// effectiveSplitGhostLaneApps resolves active Ghost Lane kernel direct paths.
+func effectiveSplitGhostLaneApps(s storage.Settings) []string {
+	if s.SplitTunnelMode == "whitelist" {
+		return nil
+	}
+	return s.SplitGhostLaneApps
 }
 
 // GetTunStats returns live extended statistics from the active native Zeltun TUN core.
@@ -71,6 +81,8 @@ func (a *AppService) SaveSettings(settings storage.Settings) error {
 	settings.TunConfigVersion = 2
 	settings.AutoCheckUpdatesConfigured = true
 	settings.AutoCheckUpdateHours = storage.NormalizeUpdateCheckHours(settings.AutoCheckUpdateHours)
+	settings.WindowExpanded = a.windowExpanded
+	settings.WindowExpandedConfigured = true
 	oldSettings := a.store.GetSettings()
 	upHost, upPort := normalizedUpstream(settings)
 	settings.UpstreamHost = upHost
@@ -80,23 +92,47 @@ func (a *AppService) SaveSettings(settings storage.Settings) error {
 	if a.connected && a.activeMode == "upstream" && upstreamChanged {
 		probe := tun.TestUpstreamProxy(upHost, upPort)
 		if !probe.Reachable || !probe.SocksReady {
-			return fmt.Errorf("upstream proxy %s:%d check failed: %s", upHost, upPort, probe.Message)
+			err := fmt.Errorf("upstream proxy %s:%d check failed: %s", upHost, upPort, probe.Message)
+			a.onAppError("settings", "settings_save", err, telemetry.ErrorContext{Mode: a.activeMode, Component: "settings"})
+			return err
 		}
 	}
 
 	if err := a.store.UpdateSettings(settings); err != nil {
+		a.onAppError("settings", "settings_save", err, telemetry.ErrorContext{Component: "settings"})
 		return err
 	}
 
-	driverApps := effectiveSplitDriverApps(settings)
-	oldDriverApps := effectiveSplitDriverApps(oldSettings)
-	if oldSettings.SplitTunnelMode != settings.SplitTunnelMode || !slices.Equal(oldDriverApps, driverApps) {
-		a.tunMgr.UpdateSplitConfig(settings.SplitTunnelMode, driverApps)
+	if oldSettings.AnalyticsEnabled != settings.AnalyticsEnabled && a.telemetry != nil {
+		a.telemetry.SetAnalyticsEnabled(settings.AnalyticsEnabled)
 	}
 
 	opts := tunOptionsFromSettings(settings)
 	if tunOptionsFromSettings(oldSettings) != opts {
 		a.tunMgr.SetZeltunOptions(opts)
+	}
+
+	driverApps := effectiveSplitDriverApps(settings)
+	oldDriverApps := effectiveSplitDriverApps(oldSettings)
+	ghostLaneApps := effectiveSplitGhostLaneApps(settings)
+	oldGhostLaneApps := effectiveSplitGhostLaneApps(oldSettings)
+	tunStructuralChange := oldSettings.TunEngine != settings.TunEngine ||
+		oldSettings.TunMTU != settings.TunMTU ||
+		oldSettings.ZeltunRingMB != settings.ZeltunRingMB ||
+		oldSettings.GhostLanePluginEnabled != settings.GhostLanePluginEnabled ||
+		(a.activeMode == "upstream" && upstreamChanged)
+
+	// Apply live split rules immediately when not about to perform a full TUN restart below.
+	if !(a.connected && isTunMode(a.activeMode) && tunStructuralChange && a.tunMgr.IsRunning()) {
+		if oldSettings.SplitTunnelMode != settings.SplitTunnelMode ||
+			!slices.Equal(oldDriverApps, driverApps) ||
+			!slices.Equal(oldGhostLaneApps, ghostLaneApps) {
+			if err := a.tunMgr.UpdateSplitConfig(settings.SplitTunnelMode, driverApps, ghostLaneApps); err != nil {
+				a.onAppError("settings", "settings_save", err, telemetry.ErrorContext{Mode: a.activeMode, TunEngine: opts.Engine, Component: "settings"})
+				_ = a.store.UpdateSettings(oldSettings)
+				return err
+			}
+		}
 	}
 
 	dnsChanged := oldSettings.PrimaryDNS != settings.PrimaryDNS ||
@@ -106,23 +142,12 @@ func (a *AppService) SaveSettings(settings storage.Settings) error {
 		a.tunMgr.UpdateDNS(settings.PrimaryDNS, settings.SecondaryDNS)
 	}
 
-	// Reload TUN adapter seamlessly if engine choice, MTU, ring buffer, or upstream endpoint changed while connected.
-	tunStructuralChange := oldSettings.TunEngine != settings.TunEngine ||
-		oldSettings.TunMTU != settings.TunMTU ||
-		oldSettings.ZeltunRingMB != settings.ZeltunRingMB ||
-		(a.activeMode == "upstream" && upstreamChanged)
+	// Reload TUN adapter seamlessly (Stop -> Start while keeping SOCKS5 listener alive) if engine, MTU, ring buffer, plugin state, or upstream changed.
 	if a.connected && isTunMode(a.activeMode) && tunStructuralChange && a.tunMgr.IsRunning() {
-		a.log("TUN structural settings changed (%s, MTU=%d); hot-reloading TUN adapter...", opts.Engine, opts.MTU)
-		_ = a.tunMgr.Stop()
-		socksHost, socksPort := "127.0.0.1", settings.SocksPort
-		serverHost := ""
-		if a.activeMode == "upstream" {
-			socksHost, socksPort = upHost, upPort
-		} else if p := a.store.GetProfile(a.activeProfileID); p != nil {
-			serverHost = p.Server
-		}
-		if err := a.tunMgr.StartWithUpstream(serverHost, socksHost, socksPort, settings.SplitTunnelMode, driverApps, settings.PrimaryDNS, settings.SecondaryDNS); err != nil {
-			a.log("Warning: failed to reload TUN adapter: %v", err)
+		a.log("TUN structural settings changed (%s, MTU=%d, GhostLaneEnabled=%v); reloading TUN adapter...", opts.Engine, opts.MTU, settings.GhostLanePluginEnabled)
+		if err := a.switchActiveTunBackendLocked(settings); err != nil {
+			a.onAppError("settings", "settings_save", err, telemetry.ErrorContext{Mode: a.activeMode, TunEngine: opts.Engine, Component: "settings"})
+			return err
 		}
 	}
 
@@ -139,7 +164,7 @@ func (a *AppService) SaveSettings(settings storage.Settings) error {
 		a.syncPeriodicUpdateChecker(settings.AutoCheckUpdates, settings.AutoCheckUpdateHours)
 	}
 
-	a.log("Settings updated (Engine=%s, AutoStart=%v, AutoCheckUpdates=%v/%dh, DNS=%s)", opts.Engine, settings.AutoStart, settings.AutoCheckUpdates, settings.AutoCheckUpdateHours, settings.PrimaryDNS)
+	a.log("Settings updated (Engine=%s, GhostLanePlugin=%v, AutoStart=%v, AutoCheckUpdates=%v/%dh, DNS=%s)", opts.Engine, settings.GhostLanePluginEnabled, settings.AutoStart, settings.AutoCheckUpdates, settings.AutoCheckUpdateHours, settings.PrimaryDNS)
 	return nil
 }
 
@@ -161,13 +186,18 @@ func (a *AppService) GetConfigJSON(profileID string) (string, error) {
 	return core.MergeCompleteConfig(profile.OutboundJSON, core.ConfigMergerOptions{
 		SocksPort: settings.SocksPort,
 		HttpPort:  settings.HttpPort,
-		ApiPort:   10807,
+		ApiPort:   xrayAPIPort,
 	})
 }
 
 // GetRunningApps lists active user-facing applications for Split Tunneling selection.
 func (a *AppService) GetRunningApps() ([]tun.ProcessAppInfo, error) {
 	return tun.GetRunningProcesses()
+}
+
+// ResolveAppExecutable resolves a bare exe name (e.g. "Discord.exe") to its full installed path.
+func (a *AppService) ResolveAppExecutable(nameOrPath string) string {
+	return tun.ResolveAppExecutablePath(nameOrPath)
 }
 
 // SelectAppExecutable opens a native Windows file dialog to choose an application executable.
@@ -187,16 +217,20 @@ func (a *AppService) SaveSplitTunnelConfig(mode string, apps []string) error {
 	defer a.mu.Unlock()
 
 	settings := a.store.GetSettings()
+	oldSettings := settings
 	settings.SplitTunnelMode = mode
 	settings.SplitDriverApps = apps
 	if len(settings.SplitTunnelApps) == 0 && len(apps) > 0 {
 		settings.SplitTunnelApps = apps
 	}
+	if err := a.tunMgr.UpdateSplitConfig(mode, apps, effectiveSplitGhostLaneApps(settings)); err != nil {
+		return err
+	}
 	if err := a.store.UpdateSettings(settings); err != nil {
+		_ = a.tunMgr.UpdateSplitConfig(oldSettings.SplitTunnelMode, effectiveSplitDriverApps(oldSettings), effectiveSplitGhostLaneApps(oldSettings))
 		return err
 	}
 
-	a.tunMgr.UpdateSplitConfig(mode, apps)
 	a.log("Split Tunneling updated: mode=%s, %d active app(s) configured", mode, len(apps))
 	return nil
 }

@@ -25,10 +25,10 @@ func (a *AppService) startNetworkWatcher(ctx context.Context, profileID string) 
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			a.mu.Lock()
+			a.mu.RLock()
 			connected := a.connected
 			mode := a.activeMode
-			a.mu.Unlock()
+			a.mu.RUnlock()
 
 			if !connected || !isTunMode(mode) {
 				return
@@ -58,13 +58,16 @@ func (a *AppService) startNetworkWatcher(ctx context.Context, profileID string) 
 				a.tunMgr.UpdatePhysicalAdapter(currentGateway, info.LanIP, info.InterfaceIndex)
 
 				if profileID != "" {
-					profile := a.store.GetProfile(profileID)
-					if profile != nil {
-						if fullConfig, err := a.buildProfileConfig(profile, currentIP); err == nil {
-							_ = a.xrayMgr.Start(fullConfig)
-							a.log("Xray re-bound to new physical IP: %s", currentIP)
+					a.mu.Lock()
+					if ctx.Err() == nil && a.connected && a.activeProfileID == profileID && isTunMode(a.activeMode) {
+						if profile := a.store.GetProfile(profileID); profile != nil {
+							if fullConfig, _, err := a.buildProfileConfig(profile, currentIP); err == nil {
+								_ = a.xrayMgr.Start(fullConfig)
+								a.log("Xray re-bound to new physical IP: %s", currentIP)
+							}
 						}
 					}
+					a.mu.Unlock()
 				}
 			}
 		}
